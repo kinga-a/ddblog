@@ -1,3 +1,17 @@
+function escHtml(v) {
+	return String(v == null ? '' : v).replace(/[&<>"']/g, c =>
+		({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
+	);
+}
+function safeUrl(v) {
+	try {
+		const u = new URL(String(v == null ? '' : v), window.location.origin);
+		return /^https?:$/.test(u.protocol) ? u.href : '#';
+	} catch {
+		return '#';
+	}
+}
+
 document.addEventListener('DOMContentLoaded', () => {
 	{
 		/* 转换字节 */
@@ -331,9 +345,9 @@ document.addEventListener('DOMContentLoaded', () => {
 								<div class="tail"></div>
 								<div class="head"></div>
 								<div class="wrapper">
-									<div class="panel">${item.date}<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><path d="M21.6 772.8c28.8 28.8 74.4 28.8 103.2 0L512 385.6l387.2 387.2c28.8 28.8 74.4 28.8 103.2 0 28.8-28.8 28.8-74.4 0-103.2L615.2 282.4l-77.6-77.6c-14.4-14.4-37.6-14.4-51.2 0l-77.6 77.6L21.6 669.6c-28.8 28.8-28.8 75.2 0 103.2z" /></svg></div>
+									<div class="panel">${escHtml(item.date)}<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><path d="M21.6 772.8c28.8 28.8 74.4 28.8 103.2 0L512 385.6l387.2 387.2c28.8 28.8 74.4 28.8 103.2 0 28.8-28.8 28.8-74.4 0-103.2L615.2 282.4l-77.6-77.6c-14.4-14.4-37.6-14.4-51.2 0l-77.6 77.6L21.6 669.6c-28.8 28.8-28.8 75.2 0 103.2z" /></svg></div>
 									<ol class="panel-body">
-										${item.list.map(_ => `<li><a rel="noopener noreferrer" target="_blank" href="${_.permalink}">${_.title}</a></li>`).join('')}
+										${item.list.map(_ => `<li><a rel="noopener noreferrer" target="_blank" href="${escHtml(safeUrl(_.permalink))}">${escHtml(_.title)}</a></li>`).join('')}
 									</ol>
 								</div>
 							</div>

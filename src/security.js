@@ -97,6 +97,50 @@ export function resolveClientIp(request, config = {}) {
   return cleanIp(request.headers.get('x-real-ip'));
 }
 
+/**
+ * 判定主机名是否为内网/保留地址（SSRF 防护）。
+ * allowPrivate=true 时放行 RFC1918 私网（自建 WebDAV 场景），
+ * 但始终拦截回环、链路本地与云元数据地址。
+ */
+export function isPrivateHostname(hostname, { allowPrivate = false } = {}) {
+  const host = String(hostname || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host) return true;
+  if (host === 'localhost' || host.endsWith('.localhost')) return true;
+  if (host === '::1' || host === '::') return true;
+  if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true;
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!v4) return false;
+  const [a, b] = v4.slice(1).map(Number);
+  if (v4.slice(1).some((n) => Number(n) > 255)) return true;
+  if (a === 0 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a >= 224) return true;
+  if (allowPrivate) return false;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+/** 校验用户可配置的远程地址，阻断 SSRF */
+export function assertSafeRemoteUrl(value, { allowHttp = true, allowPrivate = false, label = '地址' } = {}) {
+  let url;
+  try {
+    url = new URL(String(value || '').trim());
+  } catch {
+    throw new Error(`${label}不合法`);
+  }
+  if (url.protocol !== 'https:' && !(allowHttp && url.protocol === 'http:')) {
+    throw new Error(`${label}只支持 http/https`);
+  }
+  if (url.username || url.password) throw new Error(`${label}不能包含内嵌凭据`);
+  if (isPrivateHostname(url.hostname, { allowPrivate })) {
+    throw new Error(`${label}不允许指向本机、内网或云元数据地址`);
+  }
+  return url;
+}
+
 /** 评论表单蜜罐：正常用户看不到也不会填写 */
 export function hasHoneypotValue(form) {
   return String(form?.get?.('hp_site') || '').trim().length > 0;

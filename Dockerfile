@@ -14,9 +14,12 @@ COPY src ./src
 COPY usr ./usr
 COPY server.mjs ./
 
-RUN mkdir -p /data
+RUN mkdir -p /data \
+    && useradd -r -u 10001 -g node appuser \
+    && chown -R appuser:node /data /app
 VOLUME ["/data"]
 EXPOSE 8080
+USER appuser
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "require('net').connect(process.env.PORT||8080,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"

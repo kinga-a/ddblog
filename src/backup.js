@@ -40,6 +40,44 @@ export function isBackupKey(key) {
   return BACKUP_PREFIXES.some((p) => key.startsWith(p));
 }
 
+/** 导出时剔除用户凭据，避免备份泄露密码哈希与可直接生成动态码的 TOTP 密钥 */
+function stripUserSecrets(key, value) {
+  if (!key.startsWith('user:') || !value || typeof value !== 'object') return value;
+  const out = { ...value };
+  let stripped = false;
+  if ('passwordHash' in out) {
+    delete out.passwordHash;
+    stripped = true;
+  }
+  if ('totpSecret' in out) {
+    delete out.totpSecret;
+    stripped = true;
+  }
+  if (stripped) out.credentialsStripped = true;
+  return out;
+}
+
+/** 导入时忽略备份中的凭据，改用本机现有凭据（防止恶意备份覆盖登录凭据） */
+async function mergeUserSecrets(db, key, value) {
+  if (!key.startsWith('user:') || !value || typeof value !== 'object') return value;
+  const existing =
+    typeof db.getUser === 'function' && value.uid !== undefined && value.uid !== null
+      ? await db.getUser(value.uid)
+      : null;
+  const out = { ...value };
+  delete out.credentialsStripped;
+  if (existing?.passwordHash) out.passwordHash = existing.passwordHash;
+  else delete out.passwordHash;
+  if (existing?.totpEnabled && existing?.totpSecret) {
+    out.totpEnabled = true;
+    out.totpSecret = existing.totpSecret;
+  } else {
+    out.totpEnabled = false;
+    delete out.totpSecret;
+  }
+  return out;
+}
+
 /** 读取一组键，尽力把 JSON 解析回对象；解析失败保留原始字符串 */
 async function readValues(kv, keys) {
   const out = {};
@@ -57,7 +95,7 @@ async function readValues(kv, keys) {
     for (const [key, raw] of values) {
       if (raw === null || raw === undefined) continue;
       try {
-        out[key] = JSON.parse(raw);
+        out[key] = stripUserSecrets(key, JSON.parse(raw));
       } catch {
         out[key] = raw;
       }
@@ -147,12 +185,15 @@ export async function importBackup(db, obj, { mode = 'merge' } = {}) {
   let written = 0;
   for (let i = 0; i < entries.length; i += BATCH) {
     const chunk = entries.slice(i, i + BATCH);
+    const prepared = await Promise.all(
+      chunk.map(async ([key, value]) => [key, await mergeUserSecrets(db, key, value)])
+    );
     await Promise.all(
-      chunk.map(([key, value]) =>
+      prepared.map(([key, value]) =>
         typeof value === 'string' ? db.kv.put(key, value) : db.kv.putJSON(key, value)
       )
     );
-    written += chunk.length;
+    written += prepared.length;
   }
 
   return { written, mode };

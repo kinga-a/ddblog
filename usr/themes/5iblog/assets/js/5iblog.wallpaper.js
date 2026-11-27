@@ -1,3 +1,18 @@
+/* 壁纸数据来自第三方接口，插入前统一编码与协议校验 */
+function escHtml(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
+    );
+}
+function safeUrl(v) {
+    try {
+        const u = new URL(String(v == null ? '' : v), window.location.origin);
+        return /^https?:$/.test(u.protocol) ? u.href : '#';
+    } catch {
+        return '#';
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     let isLoading = false;
     let queryData = { cid: -999, start: -999, count: 48 };
@@ -11,7 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (res.code !== 1) return $('.blog_wallpaper__type-list').html('<li class="error">壁纸抓取失败！请联系作者！</li>');
             if (!res.data.length) return $('.blog_wallpaper__type-list').html(`<li class="error">暂无数据！</li>`);
             let htmlStr = '';
-            res.data.forEach(_ => (htmlStr += `<li class="item animated swing" data-cid="${_.id}">${_.name}</li>`));
+            res.data.forEach(_ => (htmlStr += `<li class="item animated swing" data-cid="${escHtml(_.id)}">${escHtml(_.name)}</li>`));
             $('.blog_wallpaper__type-list').html(htmlStr);
             $('.blog_wallpaper__type-list .item').first().click();
         }
@@ -44,8 +59,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 let htmlStr = '';
                 res.data.forEach(_ => {
                     htmlStr += `
-                        <a class="item animated bounceIn" data-fancybox="gallery" href="${_.url}">
-                            <img width="100%" height="100%" class="lazyload" src="${Blog.LAZY_LOAD}" data-src="${_.img_1024_768 || _.url}" alt="壁纸">
+                        <a class="item animated bounceIn" data-fancybox="gallery" href="${escHtml(safeUrl(_.url))}">
+                            <img width="100%" height="100%" class="lazyload" src="${Blog.LAZY_LOAD}" data-src="${escHtml(safeUrl(_.img_1024_768 || _.url))}" alt="壁纸">
                         </a>`;
                 });
                 $('.blog_wallpaper__list').html(htmlStr);

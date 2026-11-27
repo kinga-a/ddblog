@@ -8,6 +8,8 @@
  */
 const DEFAULT_TIMEOUT = 25000;
 
+import { assertSafeRemoteUrl } from './security.js';
+
 /** UTF-8 安全的 base64（btoa 只接受 latin1） */
 function base64Utf8(text) {
   const bytes = new TextEncoder().encode(text);
@@ -16,9 +18,13 @@ function base64Utf8(text) {
   return btoa(binary);
 }
 
-/** 去掉首尾斜杠，允许留空表示根目录 */
+/** 去掉首尾斜杠，允许留空表示根目录；禁止 . / .. 段穿越 */
 function normalizeDir(dir) {
-  return String(dir || '').trim().replace(/^\/+|\/+$/g, '');
+  const segments = String(dir || '').trim().split('/').filter(Boolean);
+  if (segments.some((seg) => seg === '.' || seg === '..')) {
+    throw new Error('WebDAV 目录不能包含 . 或 ..');
+  }
+  return segments.join('/');
 }
 
 /** 规范化并校验 WebDAV 配置 */
@@ -27,6 +33,8 @@ export function normalizeConfig(input = {}) {
   if (!/^https?:\/\//i.test(url)) {
     throw new Error('WebDAV 地址必须以 http:// 或 https:// 开头');
   }
+  // 允许自建 NAS 的私网地址，但拦截本机回环与云元数据地址（SSRF）
+  assertSafeRemoteUrl(url, { allowHttp: true, allowPrivate: true, label: 'WebDAV 地址' });
   const dir = normalizeDir(input.dir);
   const keep = Math.min(50, Math.max(1, parseInt(input.keep, 10) || 10));
   return {
@@ -81,7 +89,12 @@ async function request(cfg, method, name = '', { body, headers = {}, timeout = D
       body,
       headers: { ...authHeader(cfg), ...headers },
       signal: controller.signal,
-      redirect: 'follow',
+      redirect: 'manual',
+    }).then((res) => {
+      if (res.status >= 300 && res.status < 400) {
+        throw new Error('WebDAV 返回了重定向，请直接填写最终地址');
+      }
+      return res;
     });
   } catch (e) {
     if (e && e.name === 'AbortError') throw new Error('WebDAV 请求超时');

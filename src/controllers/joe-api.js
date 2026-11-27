@@ -3,14 +3,30 @@
  */
 import { thumbnail, parseStickIds } from '../render/html.js';
 import { escapeHtml } from '../render/markdown.js';
+import { readSecurityConfig, resolveClientIp, shortHash } from '../security.js';
 
 const MAX_PAGE_SIZE = 50;
 const SEARCH_MAX_PAGE_SIZE = 20;
 const DEFAULT_SEARCH_SIZE = 8;
 const LAZYLOAD_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const ASSETS_BASE = '/usr/themes/joe';
+const STAT_WRITE_WINDOW_MS = 10_000;
 
-export async function handleJoeApi({ db, request, url, user = null, options = {} }) {
+/** 匿名计数写入限流：同一 IP + 动作 + 文章，10 秒内只允许写一次 */
+async function allowStatWrite(db, request, env, action, cid) {
+  const ip = resolveClientIp(request, readSecurityConfig(env)) || 'unknown';
+  const key = `stat_rate:${action}:${cid}:${shortHash(ip)}`;
+  try {
+    const last = Number(await db.kv.get(key)) || 0;
+    if (last && Date.now() - last < STAT_WRITE_WINDOW_MS) return false;
+    await db.kv.put(key, String(Date.now()));
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export async function handleJoeApi({ db, request, url, user = null, options = {}, env = {} }) {
   // 注意：不能用 `request.formData().catch(...)`。
   // EdgeOne 边缘运行时的 Request 在没有 Content-Type 时是**同步抛错**
   // （"Content-Type header is empty"），此时 .catch 还没挂上，异常会直接
@@ -117,6 +133,11 @@ export async function handleJoeApi({ db, request, url, user = null, options = {}
     case 'handle_views': {
       const cid = parseInt(get('cid'), 10);
       if (!cid) return json(null, 0);
+      const post = await db.getContent(cid);
+      if (!post || post.type === 'page') return json(null, 0);
+      if (!(await allowStatWrite(db, request, env, 'views', cid))) {
+        return json({ views: await db.getStat(cid, 'views') });
+      }
       const views = await db.incrStat(cid, 'views');
       return json({ views });
     }
@@ -124,6 +145,11 @@ export async function handleJoeApi({ db, request, url, user = null, options = {}
       const cid = parseInt(get('cid'), 10);
       const delta = get('type') === 'disagree' ? -1 : 1;
       if (!cid) return json(null, 0);
+      const post = await db.getContent(cid);
+      if (!post || post.type === 'page') return json(null, 0);
+      if (!(await allowStatWrite(db, request, env, 'agree', cid))) {
+        return json({ agree: await db.getStat(cid, 'agree') });
+      }
       const agree = await db.adjustStat(cid, 'agree', delta);
       return json({ agree });
     }

@@ -969,7 +969,7 @@ function archivePageBody(list, metaByMid, filters) {
   const latest = list.items[0];
   const range = yearKeys.length > 1 ? `${yearKeys[yearKeys.length - 1]}–${yearKeys[0]}` : `${yearKeys[0]}`;
   const truncated = list.total > list.items.length ? ` · 仅显示最近 ${list.items.length} 篇` : '';
-  const scope = activeMeta ? `${activeMeta.type === 'category' ? '分类' : '标签'}「${activeMeta.name}」` : '全部文章';
+  const scope = activeMeta ? `${activeMeta.type === 'category' ? '分类' : '标签'}「${escapeHtml(activeMeta.name)}」` : '全部文章';
   const sub = `${scope} · 共 ${list.total} 篇 · ${range} 年 · 最近更新 ${formatDate(latest.created, 'Y-m-d')}${truncated}`;
 
   const filing = yearKeys
@@ -1059,7 +1059,7 @@ export async function renderArchivePage(ctx) {
     commentCount: stat.comments,
   })}</div>${asideHtml}</div>`;
   return await layout(ctx, {
-    title: `${activeMeta ? `${activeMeta.name} - ` : ''}归档 - ${escapeHtml(ctx.options.title)}`,
+    title: `${activeMeta ? `${escapeHtml(activeMeta.name)} - ` : ''}归档 - ${escapeHtml(ctx.options.title)}`,
     css: [a('assets/css/5iblog.census.min.css')],
   });
 }

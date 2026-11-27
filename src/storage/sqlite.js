@@ -68,7 +68,21 @@ export class SqliteBinding {
         'SELECT key FROM kv WHERE key >= ? AND key < ? ORDER BY key LIMIT ? OFFSET ?'
       ),
       listAll: db.prepare('SELECT key FROM kv ORDER BY key LIMIT ? OFFSET ?'),
+      increment: db.prepare(
+        `INSERT INTO kv(key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           value = CAST(CAST(kv.value AS INTEGER) + ? AS TEXT),
+           updated_at = ?
+         RETURNING value`
+      ),
     };
+  }
+
+  /** 原子自增，用于文章/评论/用户 ID 序列，避免并发下重复 */
+  async increment(key, by = 1) {
+    const now = Date.now();
+    const row = this.sql.increment.get(String(key), String(by), now, by, now);
+    return parseInt(row.value, 10);
   }
 
   async get(key, type = 'text') {

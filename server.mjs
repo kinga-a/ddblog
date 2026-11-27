@@ -195,8 +195,10 @@ function readBody(req) {
 }
 
 function sendError(res, status, message) {
+  // 5xx 不回显内部错误细节，只写日志，避免泄露路径/键名/依赖版本
+  const text = status >= 500 ? 'Internal Server Error' : message;
   res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end(`${status} ${message}\n`);
+  res.end(`${status} ${text}\n`);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -216,6 +218,12 @@ const server = http.createServer(async (req, res) => {
     const headers = {};
     for (const [k, v] of Object.entries(req.headers)) {
       if (typeof v === 'string') headers[k] = v;
+    }
+    // 默认不信任客户端自带的代理头，避免伪造 IP 绕过登录限流/白名单；
+    // 仅在 ADMIN_TRUST_PROXY=1（前置代理已覆写）时才保留。
+    if (process.env.ADMIN_TRUST_PROXY !== '1') {
+      delete headers['x-forwarded-for'];
+      delete headers['cf-connecting-ip'];
     }
     // 本机 socket 地址是可信来源，覆盖客户端自带的 X-Real-IP，
     // 供安全模块（评论身份键、后台 IP 白名单）使用。

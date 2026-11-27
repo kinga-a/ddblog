@@ -211,6 +211,9 @@ test('WebDAV 配置校验与 URL 拼接', () => {
   assert.equal(davUrl(cfg), 'https://dav.example.com/dav/backups/5iblog/');
   assert.equal(davUrl(cfg, 'a.json'), 'https://dav.example.com/dav/backups/5iblog/a.json');
   assert.throws(() => normalizeConfig({ url: 'ftp://x' }), /http/);
+  // 安全回归：本机/云元数据地址必须被拒绝（SSRF）
+  assert.throws(() => normalizeConfig({ url: 'http://127.0.0.1:8080' }), /不允许指向/);
+  assert.throws(() => normalizeConfig({ url: 'http://169.254.169.254/latest' }), /不允许指向/);
 });
 
 test('PROPFIND 解析：只取 .json 文件，跳过目录，按名称倒序', () => {
@@ -272,13 +275,16 @@ test('WebDAV 全链路：MKCOL / PUT / PROPFIND / GET / DELETE', async () => {
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
-  const cfg = normalizeConfig({
+  // 这里直接构造配置以连接 127.0.0.1 的 mock 服务；生产配置入口 normalizeConfig
+  // 会拒绝回环地址（SSRF 防护），该拒绝行为由上方「配置校验」用例覆盖。
+  const cfg = {
     url: `http://127.0.0.1:${port}`,
     username: 'user',
     password: 'pass',
+    backupPassword: '',
     dir: 'dav/backups',
     keep: 2,
-  });
+  };
 
   try {
     const conn = await testConnection(cfg);
@@ -348,7 +354,14 @@ test('连接测试：目录不存在时自动创建', async () => {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
-  const cfg = normalizeConfig({ url: `http://127.0.0.1:${port}`, dir: 'eo-ddblog' });
+  const cfg = {
+    url: `http://127.0.0.1:${port}`,
+    username: '',
+    password: '',
+    backupPassword: '',
+    dir: 'eo-ddblog',
+    keep: 10,
+  };
   try {
     const result = await testConnection(cfg);
     assert.equal(result.created, true);

@@ -18,6 +18,8 @@ const MAX_DAYS = 7;
 export const DEFAULT_WEATHER_API =
   'https://uapis.cn/api/v1/misc/weather?city={city}&lang=zh&extended=true&forecast=true';
 
+import { assertSafeRemoteUrl } from './security.js';
+
 const WEATHER_CN = {
   clear: '晴',
   sunny: '晴',
@@ -214,7 +216,8 @@ export function normalizeWeather(raw, config) {
 }
 
 async function requestWeather(url, key) {
-  if (!isHttpUrl(url)) throw new Error('invalid weather api url');
+  // 自定义接口地址由管理员配置，必须拦截内网/回环/云元数据地址，避免 SSRF
+  assertSafeRemoteUrl(url, { allowHttp: true, allowPrivate: false, label: '天气接口地址' });
   // 优先用标准 AbortSignal.timeout；边缘运行时没有 setTimeout 时退化为平台默认超时
   let signal;
   let timer;
@@ -232,7 +235,9 @@ async function requestWeather(url, key) {
         ...(key ? { Authorization: `Bearer ${key}` } : {}),
       },
       ...(signal ? { signal } : {}),
+      redirect: 'manual',
     });
+    if (res.status >= 300 && res.status < 400) throw new Error('weather api redirect not allowed');
     if (!res.ok) throw new Error(`weather http ${res.status}`);
     const text = await res.text();
     if (text.length > MAX_BODY) throw new Error('weather response too large');

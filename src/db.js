@@ -91,6 +91,8 @@ export class Database {
     // 避免并发创建拿到同一个 cid/coid。最大约 1.7e15，仍在 Number 安全整数范围内。
     if (globalThis.process?.versions?.node) {
       const key = `seq:${seq}`;
+      // SQLite 绑定支持原子自增；MockKV 等实现退化为读改写
+      if (typeof this.kv.increment === 'function') return await this.kv.increment(key);
       const cur = parseInt((await this.kv.get(key)) || '0', 10);
       const next = cur + 1;
       await this.kv.put(key, String(next));
@@ -152,6 +154,7 @@ export class Database {
       passwordHash: await hashPassword(password),
       totpEnabled: false,
       totpSecret: null,
+      sessionVersion: 0,
     };
     await this.kv.putJSON(`user:${uid}`, user);
     await this.kv.put(`usern:${encodeURIComponent(name)}`, String(uid));
@@ -947,7 +950,9 @@ export class Database {
   async createSession(uid, ttl) {
     const { randomHex } = await import('./auth/password.js');
     const token = randomHex(32);
-    await this.kv.putJSON(`sess:${token}`, { uid, exp: Date.now() + ttl * 1000 });
+    const user = await this.getUser(uid);
+    const sv = Number(user?.sessionVersion) || 0;
+    await this.kv.putJSON(`sess:${token}`, { uid, sv, exp: Date.now() + ttl * 1000 });
     return token;
   }
   async getSession(token) {

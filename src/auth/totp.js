@@ -56,15 +56,35 @@ export async function totpAt(secret, counter) {
 }
 
 /**
- * 校验 TOTP 验证码（允许 ±1 个时间窗口）
+ * 常量时间字符串比较，避免通过响应时间推测验证码
  */
-export async function verifyTotp(secret, code) {
-  if (!secret || !code || !/^\d{6}$/.test(String(code))) return false;
+function timingSafeEqual(a, b) {
+  const left = String(a);
+  const right = String(b);
+  if (left.length !== right.length) return false;
+  let diff = 0;
+  for (let i = 0; i < left.length; i += 1) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * 校验 TOTP 验证码（允许 ±1 个时间窗口）
+ * 返回命中的时间步（counter），未命中返回 null。
+ * 调用方可用 counter 实现“同一时间步只允许成功一次”的重放保护。
+ */
+export async function verifyTotpCounter(secret, code) {
+  if (!secret || !code || !/^\d{6}$/.test(String(code))) return null;
   const counter = Math.floor(Date.now() / 1000 / 30);
   for (const drift of [-1, 0, 1]) {
-    if ((await totpAt(secret, counter + drift)) === String(code)) return true;
+    if (timingSafeEqual(await totpAt(secret, counter + drift), String(code))) {
+      return counter + drift;
+    }
   }
-  return false;
+  return null;
+}
+
+export async function verifyTotp(secret, code) {
+  return (await verifyTotpCounter(secret, code)) !== null;
 }
 
 /** 生成 otpauth:// URI（供验证器 App 扫码） */

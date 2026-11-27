@@ -3,6 +3,7 @@
  * 对应 5iblog install.php 流程（简化为一页）
  */
 import { escapeHtml } from '../render/markdown.js';
+import { sameOrigin } from '../auth/session.js';
 import { IS_NODE, ensureDefaultPage } from '../default-pages.js';
 
 export async function handleInstall(ctx) {
@@ -21,6 +22,14 @@ export async function handleInstall(ctx) {
       );
     }
     if (request.method === 'POST') {
+      // 拒绝跨站提交；可选 INSTALL_TOKEN 进一步限制公网首装
+      if (!sameOrigin(request)) {
+        return new Response('403 Forbidden', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
+      const requiredToken = ctx.env?.INSTALL_TOKEN || globalThis.process?.env?.INSTALL_TOKEN || '';
+      if (requiredToken && request.headers.get('x-install-token') !== requiredToken) {
+        return new Response('403 Forbidden', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
       return await doInstall(ctx);
     }
     return installPage(ctx);

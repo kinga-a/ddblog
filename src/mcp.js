@@ -190,7 +190,9 @@ const TOOLS = [
     async run(ctx, args) {
       const row = await findContent(ctx.db, args);
       if (!row) throw new Error('内容不存在');
-      return row;
+      // 不回传访问密码哈希：MCP Token 常交给第三方 AI 客户端，避免凭据外泄
+      const { password, ...safe } = row;
+      return { ...safe, hasPassword: Boolean(password) };
     },
   },
   {

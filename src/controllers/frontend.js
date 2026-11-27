@@ -194,7 +194,7 @@ function fileHeaders(contentType, name) {
   const dangerous = /svg|html|xhtml/i.test(type);
   return {
     'Content-Type': dangerous ? 'application/octet-stream' : type,
-    'Cache-Control': 'public, max-age=86400',
+    'Cache-Control': 'public, max-age=300, must-revalidate',
     'X-Content-Type-Options': 'nosniff',
     'Content-Disposition': `${dangerous ? 'attachment' : 'inline'}; filename="${encodeURIComponent(name || 'file')}"`,
   };

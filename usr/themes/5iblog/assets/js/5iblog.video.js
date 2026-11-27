@@ -1,3 +1,18 @@
+/* 输出编码与 URL 协议白名单：视频数据来自第三方采集接口，不可信 */
+function escHtml(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
+    );
+}
+function safeUrl(v) {
+    try {
+        const u = new URL(String(v == null ? '' : v), window.location.origin);
+        return /^https?:$/.test(u.protocol) ? u.href : '#';
+    } catch {
+        return '#';
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     const p = new URLSearchParams(window.location.search);
     const vod_id = p.get('vod_id');
@@ -18,10 +33,10 @@ document.addEventListener('DOMContentLoaded', () => {
             dataType: 'json',
             data: { routeType: 'maccms_list' },
             success(res) {
-                if (res.code !== 1) return $('.blog_video__type-list').html(`<li class="error">${res.data}</li>`);
+                if (res.code !== 1) return $('.blog_video__type-list').html(`<li class="error">${escHtml(res.data)}</li>`);
                 if (!res.data.class.length) return $('.blog_video__type-list').html(`<li class="error">暂无数据！</li>`);
                 let htmlStr = '<li class="item" data-t="">全部</li>';
-                res.data.class.forEach(_ => (htmlStr += `<li class="item animated swing" data-t="${_.type_id}">${_.type_name}</li>`));
+                res.data.class.forEach(_ => (htmlStr += `<li class="item animated swing" data-t="${escHtml(_.type_id)}">${escHtml(_.type_name)}</li>`));
                 $('.blog_video__type-list').html(htmlStr);
                 $('.blog_video__type-list .item').first().click();
             }
@@ -53,12 +68,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         let htmlStr = '';
                         res.data.list.forEach(_ => {
                             htmlStr += `
-								<a class="item animated bounceIn" href="${window.location.href + '?vod_id=' + _.vod_id}" target="_blank" rel="noopener noreferrer nofollow">
-									<i class="year" style="display: ${_.vod_year && _.vod_year != 0 ? 'block' : 'none'}">${_.vod_year}</i>
+								<a class="item animated bounceIn" href="${escHtml(window.location.href + '?vod_id=' + encodeURIComponent(_.vod_id))}" target="_blank" rel="noopener noreferrer nofollow">
+									<i class="year" style="display: ${_.vod_year && _.vod_year != 0 ? 'block' : 'none'}">${escHtml(_.vod_year)}</i>
 									<div class="thumb">
-										<img width="100%" height="100%" class="pic lazyload" src="${Blog.LAZY_LOAD}" data-src="${_.vod_pic}" alt="${_.vod_name}">
+										<img width="100%" height="100%" class="pic lazyload" src="${Blog.LAZY_LOAD}" data-src="${escHtml(safeUrl(_.vod_pic))}" alt="${escHtml(_.vod_name)}">
 									</div>    
-									<p class="title">${_.vod_name}</p>
+									<p class="title">${escHtml(_.vod_name)}</p>
 								</a>`;
                         });
                         $('.blog_video__list-item').html(htmlStr);
@@ -124,30 +139,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 ids: vod_id
             },
             success(res) {
-                if (res.code !== 1) return $('.blog_video__detail-info').html(`<p class="error">${res.data}</p>`);
+                if (res.code !== 1) return $('.blog_video__detail-info').html(`<p class="error">${escHtml(res.data)}</p>`);
                 if (!res.data.list.length) return $('.blog_video__detail-info').html(`<p class="error">数据抓取异常！请检查！</p>`);
                 const item = res.data.list[0];
                 /* 设置视频详情 */
                 $('.blog_video__detail-info').html(`
 					<div class="thumbnail">
-						<img width="100%" height="100%" class="pic lazyload" src="${Blog.LAZY_LOAD}" data-src="${item.vod_pic}" alt="${item.vod_name}">
-						<i class="year" style="display: ${item.vod_year && item.vod_year != 0 ? 'block' : 'none'}">${item.vod_year}</i>
+						<img width="100%" height="100%" class="pic lazyload" src="${Blog.LAZY_LOAD}" data-src="${escHtml(safeUrl(item.vod_pic))}" alt="${escHtml(item.vod_name)}">
+						<i class="year" style="display: ${item.vod_year && item.vod_year != 0 ? 'block' : 'none'}">${escHtml(item.vod_year)}</i>
 					</div>
 					<dl class="description">
-						<dt>${item.vod_name + (item.vod_remarks ? ' - ' + item.vod_remarks : '')}</dt>
-						<dd><span class="muted">类型：</span><span class="text">${item.vod_class || '未知'}</span></dd>
-						<dd><span class="muted">主演：</span><span class="text">${item.vod_actor || '未知'}</span></dd>
-						<dd><span class="muted">导演：</span><span class="text">${item.vod_director || '未知'}</span></dd>
-						<dd><span class="muted">简介：</span><span class="text">${getContent(item)}</span></dd>
+						<dt>${escHtml(item.vod_name + (item.vod_remarks ? ' - ' + item.vod_remarks : ''))}</dt>
+						<dd><span class="muted">类型：</span><span class="text">${escHtml(item.vod_class || '未知')}</span></dd>
+						<dd><span class="muted">主演：</span><span class="text">${escHtml(item.vod_actor || '未知')}</span></dd>
+						<dd><span class="muted">导演：</span><span class="text">${escHtml(item.vod_director || '未知')}</span></dd>
+						<dd><span class="muted">简介：</span><span class="text">${escHtml(getContent(item))}</span></dd>
 					</dl>
 				`);
                 /* 设置视频播放标题 */
-                $('.blog_video__player .blog_video__contain-title').html('正在播放：' + item.vod_name);
+                $('.blog_video__player .blog_video__contain-title').html('正在播放：' + escHtml(item.vod_name));
                 /* 设置播放链接 */
                 let parseList = str => {
                     let htmlStr = '';
                     let arr = str.split('#');
-                    arr.forEach(_ => (htmlStr += `<li data-src="${_.split('$')[1] || ''}" class="item">${_.split('$')[0] || ''}</li>`));
+                    arr.forEach(_ => (htmlStr += `<li data-src="${escHtml(safeUrl(_.split('$')[1] || ''))}" class="item">${escHtml(_.split('$')[0] || '')}</li>`));
                     return htmlStr;
                 };
                 let playFromArr = item.vod_play_from.split('$$$');
@@ -173,7 +188,7 @@ document.addEventListener('DOMContentLoaded', () => {
             $('.blog_video__source-list .item').removeClass('active');
             $(this).addClass('active');
             const url = $(this).attr('data-src') || $(this).html();
-            $('.blog_video__player-play').attr({ src: player + url });
+            $('.blog_video__player-play').attr({ src: safeUrl(player + url) });
             const offset = $('.blog_video__player').offset().top - $('.blog_header').height() - 15;
             window.scrollTo({ top: offset, behavior: 'smooth' });
         });

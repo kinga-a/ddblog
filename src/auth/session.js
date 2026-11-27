@@ -37,6 +37,11 @@ export async function currentUser(db, request) {
   if (!sess) return null;
   const user = await db.getUser(sess.uid);
   if (!user) return null;
+  // 会话版本不匹配说明密码/2FA 已变更，旧会话立即失效
+  if ((Number(sess.sv) || 0) !== (Number(user.sessionVersion) || 0)) {
+    await db.deleteSession(token);
+    return null;
+  }
   return { user, token };
 }
 

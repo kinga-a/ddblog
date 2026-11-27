@@ -49,6 +49,16 @@ function initBlogSearch() {
       .replace(/'/g, '&#39;');
   }
 
+  /* 链接必须是 http/https，阻止 javascript: 等伪协议 */
+  function safeUrl(v) {
+    try {
+      var u = new URL(String(v == null ? '' : v), window.location.origin);
+      return /^https?:$/.test(u.protocol) ? u.href : '#';
+    } catch (e) {
+      return '#';
+    }
+  }
+
   function closeResult() {
     if (result) result.classList.remove('active');
     active = -1;
@@ -69,7 +79,7 @@ function initBlogSearch() {
       var it = current[i];
       html +=
         '<a class="item" href="' +
-        esc(it.permalink || '#') +
+        esc(safeUrl(it.permalink)) +
         '">' +
         '<span class="sort">' +
         (i + 1) +

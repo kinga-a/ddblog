@@ -71,7 +71,7 @@ export default async function onRequest(context) {
       return done(Response.redirect(new URL('/install', url).href, 302));
     }
     if (path.startsWith('/install')) {
-      return done((await handleInstall({ db, request, url, path })) || new Response('Not Found', { status: 404 }));
+      return done((await handleInstall({ db, request, url, path, env })) || new Response('Not Found', { status: 404 }));
     }
 
     // /usr/ 下的真实静态资源由平台的静态资源层先行响应，不会走到函数；
@@ -192,14 +192,19 @@ export default async function onRequest(context) {
   }
 }
 
-/** 统一的 500 错误页（含 KV 绑定提示） */
+/** 统一的 500 错误页：默认不回显内部错误细节，避免泄露路径/键名/依赖信息 */
 function errorPage(error) {
+  const dev = globalThis.process?.env?.NODE_ENV === 'development';
+  const detail =
+    dev && error?.message
+      ? `<pre style="background:#f6f8fa;padding:16px;border-radius:8px;white-space:pre-wrap">${escapeHtml(String(error.message))}</pre>`
+      : '';
   return new Response(
     `<!DOCTYPE html><html><head><meta charset="utf-8"><title>服务异常</title></head>
        <body style="font-family:sans-serif;padding:40px;color:#333">
        <h2>500 服务异常</h2>
-       <pre style="background:#f6f8fa;padding:16px;border-radius:8px;white-space:pre-wrap">${escapeHtml(String(error?.message || error))}</pre>
-       <p>如果提示未找到 KV 绑定，请在 EdgeOne 控制台将 KV 命名空间以变量名 <code>BLOG_KV</code> 绑定到本项目后重试。</p>
+       <p>服务器处理请求时出现异常，请稍后重试。</p>
+       ${detail}
        </body></html>`,
     { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
   );

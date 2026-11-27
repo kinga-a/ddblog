@@ -105,7 +105,7 @@ document.addEventListener('DOMContentLoaded', () => {
 				data: { routeType: 'handle_views', cid },
 				success(res) {
 					if (res.code !== 1) return;
-					$('#Blog_Article_Views').html(`${res.data.views} 阅读`);
+					$('#Blog_Article_Views').html(`${Number(res.data.views) || 0} 阅读`);
 					viewMap[cid] = now;
 					// 顺手清掉过期条目，避免 localStorage 无限堆积
 					Object.keys(viewMap).forEach(c => {
@@ -135,7 +135,7 @@ document.addEventListener('DOMContentLoaded', () => {
 				data: { routeType: 'handle_agree', cid, type: flag ? 'disagree' : 'agree' },
 				success(res) {
 					if (res.code !== 1) return;
-					$('.blog_detail__agree .text').html(res.data.agree);
+					$('.blog_detail__agree .text').html(Number(res.data.agree) || 0);
 					if (flag) {
 						const index = agreeArr.findIndex(_ => _ === cid);
 						agreeArr.splice(index, 1);

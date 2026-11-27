@@ -61,7 +61,7 @@ document.addEventListener('DOMContentLoaded', () => {
 				data: { routeType: 'handle_views', cid },
 				success(res) {
 					if (res.code !== 1) return;
-					$('#Blog_Article_Views').html(`${res.data.views} 阅读`);
+					$('#Blog_Article_Views').html(`${Number(res.data.views) || 0} 阅读`);
 					viewsArr.push(cid);
 					const name = encryption('views');
 					const val = encryption(JSON.stringify(viewsArr));

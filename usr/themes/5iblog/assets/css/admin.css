@@ -273,22 +273,26 @@ h2 {
   width: var(--side-w);
   flex-shrink: 0;
   position: sticky;
-  top: 0;
+  top: 12px;
   align-self: start;
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100vh - 24px);
+  height: calc(100dvh - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 20px 14px;
-  background: var(--surface-2);
-  border-right: 1px solid var(--line-soft);
+  padding: 16px 12px;
+  margin: 12px 0 12px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-1);
+  scrollbar-width: thin;
 }
 
 .side .brand {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 4px 10px 18px;
+  padding: 2px 8px 14px;
   margin-bottom: 12px;
   font-size: 15px;
   font-weight: 650;
@@ -318,19 +322,19 @@ h2 {
 }
 
 .side a {
+  position: relative;
   display: flex;
   align-items: center;
   padding: 8.5px 10px;
   margin-bottom: 2px;
-  border-radius: 9px;
+  border-radius: var(--r-md);
   color: var(--ink-2);
   font-size: 13.5px;
   font-weight: 500;
   transition: background .22s var(--ease-out), color .22s var(--ease-out);
 }
-.side a:hover { background: var(--surface-3); color: var(--ink); }
+.side a:hover { background: var(--surface-2); color: var(--ink); }
 .side a.active {
-  position: relative;
   background: var(--accent-soft);
   color: var(--accent-ink);
   font-weight: 620;
@@ -1507,31 +1511,76 @@ body.ui-modal-open { overflow: hidden; }
 }
 .check-inline input[type="checkbox"] { width: 16px; height: 16px; }
 
-/* ---------- 站点设置：板块网格 ---------- */
+/* ---------- 站点设置：卡片式板块 ---------- */
+/* 外层 .card 只作为表单容器（去边框/底色/阴影），内部每个板块独立成卡片 */
+.card.settings-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+}
+.card.settings-card:hover { border-color: transparent; }
 .settings-columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   align-items: stretch;
 }
-.settings-col { min-width: 0; }
-.settings-col + .settings-col {
-  border-left: 1px solid var(--line-soft);
-  padding-left: 18px;
+.settings-col {
+  min-width: 0;
+  display: grid;
+  gap: 18px;
+  align-content: stretch;
 }
-.settings-panel { padding: 18px 0; border-top: 1px solid var(--line-soft); }
-.settings-panel:first-child { padding-top: 2px; border-top: 0; }
+.settings-col > .settings-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.settings-panel {
+  margin: 0;
+  padding: 20px 22px 22px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--sh-1);
+  transition: border-color var(--t) var(--ease), box-shadow var(--t) var(--ease);
+}
+.settings-panel:hover {
+  border-color: var(--line);
+  box-shadow: var(--sh-2);
+}
+.settings-columns + .settings-panel { margin-top: 18px; }
 .settings-panel__head {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
   font-size: 15px;
   font-weight: 650;
   letter-spacing: -.005em;
   color: var(--ink);
 }
+.settings-panel__head::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+}
 .settings-panel__body { min-width: 0; }
+.settings-col > .settings-panel > .settings-panel__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.settings-subhead--fill { margin-top: auto; }
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1572,15 +1621,9 @@ body.ui-modal-open { overflow: hidden; }
 }
 @media (max-width: 1100px) {
   .settings-columns { grid-template-columns: minmax(0, 1fr); }
-  .settings-col + .settings-col {
-    border-left: 0;
-    padding-left: 0;
-    border-top: 1px solid var(--line-soft);
-    padding-top: 18px;
-    margin-top: 2px;
-  }
 }
 @media (max-width: 760px) {
+  .settings-panel { padding: 16px 16px 18px; }
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
   .settings-grid--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-grid--4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1794,12 +1837,14 @@ body.auth {
 @media (max-width: 1080px) {
   :root { --side-w: 62px; }
 
-  .side { padding: 20px 8px; text-align: center; }
+  .side { padding: 14px 6px; text-align: center; }
   .side .brand {
     align-items: center;
-    padding: 4px 0 16px;
+    padding: 4px 0 10px;
+    margin-bottom: 10px;
     font-size: 0;
     gap: 0;
+    border-bottom: 0;
   }
   .side .brand::before { content: none; }
   .side .brand__line { justify-content: center; }
@@ -1853,6 +1898,9 @@ body.auth {
     width: 264px;
     height: 100vh;
     height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
     text-align: left;
     padding: calc(18px + env(safe-area-inset-top)) 12px 18px;
     background: var(--surface);
@@ -1862,7 +1910,7 @@ body.auth {
     transition: transform 300ms var(--ease), visibility 300ms;
   }
   .side.is-open { transform: none; visibility: visible; }
-  .side .brand { flex-direction: column; align-items: flex-start; padding: 6px 10px 16px; font-size: 15px; gap: 3px; }
+  .side .brand { flex-direction: column; align-items: flex-start; padding: 2px 8px 14px; font-size: 15px; gap: 3px; }
   .side .brand__line { justify-content: flex-start; }
   .side .brand small { display: block; }
   .side a { justify-content: flex-start; padding: 9px 10px; font-size: 13.5px; }
@@ -2060,11 +2108,11 @@ body.auth {
 
 /* ---------- 侧栏：新建按钮、分组标签、底部区 ---------- */
 .side__group {
-  margin: 18px 10px 7px;
-  font-size: 12px;
+  margin: 18px 10px 8px;
+  font-size: 11px;
   font-weight: 650;
-  letter-spacing: .09em;
-  color: var(--ink-3);
+  letter-spacing: .08em;
+  color: var(--ink-4);
 }
 .side__foot {
   margin-top: 16px;
@@ -2139,15 +2187,6 @@ body.auth {
 .fold--in:first-child { padding-top: 2px; border-top: 0; }
 .fold--in:last-of-type { padding-bottom: 4px; }
 .fold--in .fold__body { padding-top: 18px; }
-
-/* 整卡折叠（安全页：两步验证 / 修改密码） */
-details.card.fold { padding: 0; overflow: hidden; }
-details.card.fold > .fold__head { padding: 19px 26px; }
-details.card.fold > .fold__body { padding: 2px 26px 24px; }
-@media (max-width: 760px) {
-  details.card.fold > .fold__head { padding: 16px 18px; }
-  details.card.fold > .fold__body { padding: 2px 18px 20px; }
-}
 
 /* ---------- 分类 / 标签：分段标签页（纯 CSS，单选钮驱动） ---------- */
 .tabs-radio { position: absolute; opacity: 0; pointer-events: none; }

@@ -8,11 +8,12 @@ import { currentUser, sessionCookie, clearSessionCookie, sameOrigin } from '../a
 import { CONFIG } from '../config.js';
 import { escapeHtml as esc, plainExcerpt, renderMarkdown } from '../render/markdown.js';
 import { avatarUrl } from '../render/html.js';
-import { generateTotpSecret, verifyTotp, otpauthUri, totpQrSvg } from '../auth/totp.js';
+import { generateTotpSecret, verifyTotp, verifyTotpCounter, otpauthUri, totpQrSvg } from '../auth/totp.js';
 import { BLOG_DEFAULTS, normalizeBirthday } from '../render/theme-5iblog.js';
 import { clearWeatherCache } from '../weather.js';
 import {
   readSecurityConfig,
+  resolveClientIp,
   listSecurityEvents,
   clearSecurityEvents,
 } from '../security.js';
@@ -45,48 +46,69 @@ const ADMIN_COMMENT_PAGE_SIZE = 30;
 const ADMIN_ATTACHMENT_PAGE_SIZE = 200;
 const MIN_PASSWORD_LENGTH = 8;
 
-function clientIp(request) {
-  const cf = request.headers.get('cf-connecting-ip')
-    || request.headers.get('x-forwarded-for')
-    || request.headers.get('x-real-ip');
-  if (cf) return String(cf).split(',')[0].trim();
-  return 'unknown';
-}
+/** 用户名维度阈值更高，防止攻击者换 IP 分布式爆破；同时避免轻易被反向锁定 */
+const LOGIN_USER_MAX_ATTEMPTS = 50;
 
-function loginThrottleKey(request, name) {
-  const ip = clientIp(request);
-  const raw = `${name || ''}|${ip}`;
-  // 简单哈希，避免把原始 IP 作为 KV key 暴露
+function hashKey(raw) {
   let h = 5381;
   for (let i = 0; i < raw.length; i++) h = ((h * 33) ^ raw.charCodeAt(i)) >>> 0;
-  return `login_fail:${h.toString(16)}`;
+  return h.toString(16);
 }
 
-async function checkLoginLocked(db, request, name) {
-  const key = loginThrottleKey(request, name);
-  const rec = await db.kv.getJSON(key);
-  if (!rec || !rec.count) return { locked: false, key };
-  if (Date.now() - (rec.at || 0) > LOGIN_WINDOW_MS) {
-    await db.kv.delete(key);
-    return { locked: false, key };
-  }
-  return { locked: rec.count >= LOGIN_MAX_ATTEMPTS, key, count: rec.count };
+function clientIp(request, env) {
+  return resolveClientIp(request, readSecurityConfig(env)) || 'unknown';
 }
 
-async function recordLoginFailure(db, key) {
+function loginThrottleKeys(request, name, env) {
+  const ip = clientIp(request, env);
+  const user = String(name || '').trim().toLowerCase();
+  return {
+    ip: `login_fail:${hashKey(`${name || ''}|${ip}`)}`,
+    user: `login_fail_user:${hashKey(user)}`,
+  };
+}
+
+const throttleExpired = (rec) =>
+  !rec || !rec.count || Date.now() - Number(rec.at || 0) > LOGIN_WINDOW_MS;
+
+async function checkLoginLocked(db, request, name, env) {
+  const keys = loginThrottleKeys(request, name, env);
+  const [ipRec, userRec] = await Promise.all([
+    db.kv.getJSON(keys.ip),
+    db.kv.getJSON(keys.user),
+  ]);
+  if (ipRec && throttleExpired(ipRec)) await db.kv.delete(keys.ip);
+  if (userRec && throttleExpired(userRec)) await db.kv.delete(keys.user);
+  const ipCount = throttleExpired(ipRec) ? 0 : Number(ipRec.count) || 0;
+  const userCount = throttleExpired(userRec) ? 0 : Number(userRec.count) || 0;
+  return {
+    locked: ipCount >= LOGIN_MAX_ATTEMPTS || userCount >= LOGIN_USER_MAX_ATTEMPTS,
+    keys,
+  };
+}
+
+async function bumpThrottle(db, key) {
   const rec = (await db.kv.getJSON(key)) || { count: 0, at: Date.now() };
-  if (Date.now() - (rec.at || 0) > LOGIN_WINDOW_MS) {
+  if (throttleExpired(rec)) {
     rec.count = 0;
     rec.at = Date.now();
   }
-  rec.count = (rec.count || 0) + 1;
+  rec.count = (Number(rec.count) || 0) + 1;
   rec.at = Date.now();
   await db.kv.putJSON(key, rec);
   return rec.count;
 }
 
-async function clearLoginFailures(db, key) {
-  await db.kv.delete(key);
+async function recordLoginFailure(db, keys) {
+  const [n] = await Promise.all([
+    bumpThrottle(db, keys.ip),
+    bumpThrottle(db, keys.user),
+  ]);
+  return n;
+}
+
+async function clearLoginFailures(db, keys) {
+  await Promise.all([db.kv.delete(keys.ip), db.kv.delete(keys.user)]);
 }
 
 /** 302 重定向；query 合并到 URL 查询参数 */
@@ -224,21 +246,52 @@ async function completeTotpLogin(ctx, form) {
   if (!p || p.exp < Date.now()) return loginPage(ctx, { error: '会话已过期，请重新登录' });
   const user = await db.getUser(p.uid);
   if (!user || !user.totpEnabled) return loginPage(ctx, { error: '两步验证未启用' });
-  if (!(await verifyTotp(user.totpSecret, code))) {
-    return loginPage(ctx, { error: '验证码错误，请重试', totp: true, pendingToken: pending });
+
+  const failKey = `totp_fail:${pending}`;
+  const failRec = (await db.kv.getJSON(failKey)) || { count: 0, at: Date.now() };
+  if ((Number(failRec.count) || 0) >= 5) {
+    await db.kv.delete(`pending:${pending}`);
+    return loginPage(ctx, { error: '动态码错误次数过多，请重新登录' });
   }
+
+  const matched = await verifyTotpCounter(user.totpSecret, code);
+  if (matched === null) {
+    failRec.count = (Number(failRec.count) || 0) + 1;
+    failRec.at = Date.now();
+    await db.kv.putJSON(failKey, failRec);
+    const left = Math.max(0, 5 - failRec.count);
+    return loginPage(ctx, {
+      error: `验证码错误，请重试${left > 0 ? `（还可尝试 ${left} 次）` : ''}`,
+      totp: true,
+      pendingToken: pending,
+    });
+  }
+
+  // 同一时间步只能成功登录一次，防止截获的动态码在窗口期内重放
+  const usedKey = `totp_used:${user.uid}`;
+  const lastUsed = Number(await db.kv.getJSON(usedKey)) || 0;
+  // 拒绝比上次成功更早的时间步（旧码重放）；同一 30 秒窗口内允许重复登录
+  if (matched < lastUsed) {
+    return loginPage(ctx, {
+      error: '该动态码已过期，请使用最新验证码',
+      totp: true,
+      pendingToken: pending,
+    });
+  }
+  if (matched > lastUsed) await db.kv.putJSON(usedKey, matched);
   await db.kv.delete(`pending:${pending}`);
+  await db.kv.delete(failKey);
   return loginSuccess(db, user);
 }
 
 /** 第一步：用户名 + 密码（失败限流，成功后按需进入 TOTP） */
 async function startPasswordLogin(ctx, form) {
-  const { db, request } = ctx;
+  const { db, request, env } = ctx;
   const name = String(form.get('name') || '').trim();
   const password = String(form.get('password') || '');
 
   // 限流检查：失败过多时拒绝本次尝试
-  const throttle = await checkLoginLocked(db, request, name);
+  const throttle = await checkLoginLocked(db, request, name, env);
   if (throttle.locked) {
     const mins = Math.ceil(LOGIN_LOCK_MS / 60000);
     return loginPage(ctx, { error: `尝试次数过多，请 ${mins} 分钟后再试`, name });
@@ -246,13 +299,13 @@ async function startPasswordLogin(ctx, form) {
 
   const user = (await db.getUserByName(name)) || (await db.getUserByMail(name));
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
-    const n = await recordLoginFailure(db, throttle.key);
+    const n = await recordLoginFailure(db, throttle.keys);
     const left = Math.max(0, LOGIN_MAX_ATTEMPTS - n);
     const extra = left > 0 ? `（还可尝试 ${left} 次）` : '';
     return loginPage(ctx, { error: `用户名或密码错误${extra}`, name });
   }
   // 登录成功，清除失败计数
-  await clearLoginFailures(db, throttle.key);
+  await clearLoginFailures(db, throttle.keys);
   // 密码哈希迭代数升级：旧哈希（如 10 万次）验证通过后用本次明文重哈希到现行标准，
   // 用户无感；升级失败不阻断登录。
   if (passwordNeedsUpgrade(user.passwordHash)) {
@@ -996,8 +1049,8 @@ async function pagesList(ctx) {
     .map(
       (p, i) => `<tr>
     <td data-label="ID">${p.cid}</td>
-    <td data-label="标题"><a href="/${p.slug}/" target="_blank">${esc(p.title)}</a></td>
-    <td data-label="路径"><code>/${p.slug}/</code></td>
+    <td data-label="标题"><a href="/${encodeURIComponent(p.slug)}/" target="_blank">${esc(p.title)}</a></td>
+    <td data-label="路径"><code>/${esc(p.slug)}/</code></td>
     <td data-label="状态"><span class="badge ${p.status === 'publish' ? 'green' : ''}">${p.status === 'publish' ? '公开' : p.status}</span></td>
     <td data-label="排序"><span class="order-pos">${i + 1}</span></td>
     <td data-label="操作" class="page-ops">
@@ -1202,6 +1255,8 @@ async function savePost(ctx) {
   let slugNotice = '';
   if (type === 'page') {
     if (!slug) slug = 'page-' + Date.now().toString(36);
+    // 页面 slug 同样只允许安全字符，避免输出到 URL/HTML 时形成注入
+    else if (!/^[\p{L}\p{N}_-]{1,60}$/u.test(slug)) slug = 'page-' + Date.now().toString(36);
   } else if (!slug) {
     // 留空：沿用文章 ID
     slug = cid ? String(cid) : '';
@@ -1326,11 +1381,15 @@ async function saveMeta(ctx) {
   const mid = parseInt(form.get('mid') || '0', 10);
   const name = String(form.get('name') || '').trim();
   const type = form.get('type') === 'tag' ? 'tag' : 'category';
-  if (!name) return redirect(url, '/admin/metas', { msg: 'err' });
+  if (!name || name.length > 60 || /[<>"'`\u0000-\u001f]/.test(name)) {
+    return redirect(url, '/admin/metas', { msg: 'err' });
+  }
   if (mid) {
     await db.updateMeta(mid, { name });
   } else {
-    const slug = String(form.get('slug') || '').trim() || name;
+    let slug = String(form.get('slug') || '').trim() || name;
+    slug = slug.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    if (!slug) return redirect(url, '/admin/metas', { msg: 'err' });
     await db.createMeta({ name, slug, type });
   }
   return redirect(url, '/admin/metas', { msg: 'saved' });
@@ -1510,7 +1569,7 @@ async function settingsPage(ctx) {
   const theme = { ...BLOG_DEFAULTS, ...(o.blog || {}) };
   const body = `${MSG(ctx)}
   <h1>站点设置</h1>
-  <div class="card">
+  <div class="card settings-card">
   <form method="post" action="/admin/settings" class="settings-form" id="settings-form">
     <div class="settings-columns">
     <div class="settings-col">
@@ -1535,6 +1594,7 @@ async function settingsPage(ctx) {
       <div class="item"><label>ICP 备案号</label><input type="text" name="j_JICP" value="${esc(theme.JICP || '')}"></div>
       <div class="item"><label>页脚自定义内容</label><input type="text" name="j_JFooter_Custom" value="${esc(theme.JFooter_Custom || '')}"></div>
     </div>
+    <div class="settings-subhead settings-subhead--fill">其他</div>
     <div class="settings-grid settings-grid--3">
       <div class="item"><label>传统分页</label>${onOffSelect('j_Pagination_Mode', theme.Pagination_Mode || 'off')}</div>
       <div class="item"><label>评论功能</label>${onOffSelect('j_JCommentStatus', theme.JCommentStatus)}</div>
@@ -1572,13 +1632,12 @@ async function settingsPage(ctx) {
             <label class="seg__btn"><input type="radio" name="j_JWeather_Mode" value="manual"${theme.JWeather_Mode === 'manual' ? ' checked' : ''}><span>手动</span></label>
           </span>
         </div>
-        <p class="hint">自动：默认接口由浏览器直连，按访客 IP 定位（失败回退服务器 IP）；手动：填写城市名或 6 位地区代码。</p>
       </div>
       <div class="item"><label>天气预报天数</label><input type="number" name="j_JWeather_Days" value="${esc(theme.JWeather_Days || '4')}" min="1" max="7"></div>
       <div class="item"><label>天气接口 URL</label><input type="text" name="j_JWeather_Api" value="${esc(theme.JWeather_Api || '')}" placeholder="支持 {city} / {adcode} 占位符"></div>
       <div class="item"><label>天气接口 API Key（可选）</label><input type="password" name="j_JWeather_Key" value="${esc(theme.JWeather_Key || '')}" autocomplete="new-password"></div>
     </div>
-    <p class="hint">天气板块显示在「人生倒计时」上方；自动模式在默认 UApiPro 接口下由浏览器直连、按访客 IP 定位，自定义接口或直连失败时回退服务器出口 IP；手动模式可填中文名或 6 位地区代码（如 110000）。默认使用 UApiPro 免费接口（中文），自定义接口需返回 weather、temperature、forecast 等兼容字段；服务端缓存 10 分钟，接口失败时自动隐藏。</p>
+    <p class="hint">自动模式按访客 IP 定位（失败回退服务器 IP），手动模式填城市名或 6 位地区代码。默认使用 UApiPro 免费接口，自定义接口需返回 weather、temperature、forecast 字段；缓存 10 分钟，失败自动隐藏。</p>
     <div class="settings-subhead">侧边栏模块</div>
     <div class="settings-grid settings-grid--4">
       <div class="item"><label>人生倒计时侧栏</label>${onOffSelect('j_JAside_Timelife_Status', theme.JAside_Timelife_Status)}</div>
@@ -1825,12 +1884,13 @@ async function securityPage(ctx) {
     ? `<div class="card">
     ${totpSection}
   </div>`
-    : `<details class="card fold">
-    <summary class="fold__head">两步验证<span class="badge ${user.totpEnabled ? 'green' : 'yellow'}">${user.totpEnabled ? '已开启' : '未开启'}</span></summary>
-    <div class="fold__body">
-    ${totpSection}
+    : `<div class="card">
+    <div class="mcp-head">
+      <h2 class="card__title">两步验证</h2>
+      <span class="badge ${user.totpEnabled ? 'green' : 'yellow'}">${user.totpEnabled ? '已开启' : '未开启'}</span>
     </div>
-  </details>`;
+    ${totpSection}
+  </div>`;
 
   const eventLabel = { honeypot: '蜜罐命中', duplicate: '重复内容', rate: '频率超限' };
   const eventRows = events
@@ -1862,9 +1922,8 @@ async function securityPage(ctx) {
   <h1>安全设置</h1>
   ${securityCard}
   ${totpCard}
-  <details class="card fold">
-    <summary class="fold__head">修改密码</summary>
-    <div class="fold__body">
+  <div class="card">
+    <h2 class="card__title">修改密码</h2>
     <form method="post" action="/admin/security">
       <input type="hidden" name="op" value="password">
       <div class="pwd-grid">
@@ -1876,8 +1935,7 @@ async function securityPage(ctx) {
         <button class="btn primary" type="submit">修改密码</button>
       </div>
     </form>
-    </div>
-  </details>
+  </div>
   ${mcpSection}`;
   return html(adminLayout(ctx, { title: '安全设置', active: 'security', body }));
 }
@@ -1889,7 +1947,7 @@ async function enableTotp(ctx, form) {
   if (!secret || !(await verifyTotp(secret, code))) {
     return redirect(url, '/admin/security', { step: 'bind', msg: 'err' });
   }
-  await db.updateUser(user.uid, { totpEnabled: true, totpSecret: secret });
+  await db.updateUser(user.uid, { totpEnabled: true, totpSecret: secret, sessionVersion: (Number(user.sessionVersion) || 0) + 1 });
   await db.setOption(`totpPending:${user.uid}`, null);
   return redirect(url, '/admin/security', { msg: 'saved' });
 }
@@ -1900,7 +1958,7 @@ async function disableTotp(ctx, form) {
   if (!(await verifyTotp(user.totpSecret, code))) {
     return redirect(url, '/admin/security', { msg: 'err' });
   }
-  await db.updateUser(user.uid, { totpEnabled: false, totpSecret: null });
+  await db.updateUser(user.uid, { totpEnabled: false, totpSecret: null, sessionVersion: (Number(user.sessionVersion) || 0) + 1 });
   return redirect(url, '/admin/security', { msg: 'ok' });
 }
 
@@ -1913,8 +1971,9 @@ async function changePassword(ctx, form) {
     return redirect(url, '/admin/security', { msg: 'err' });
   }
   const { hashPassword } = await import('../auth/password.js');
-  await db.updateUser(user.uid, { passwordHash: await hashPassword(p1) });
-  return redirect(url, '/admin/security', { msg: 'saved' });
+  const sessionVersion = (Number(user.sessionVersion) || 0) + 1;
+  await db.updateUser(user.uid, { passwordHash: await hashPassword(p1), sessionVersion });
+  return redirect(url, '/admin/login', { msg: 'relogin' });
 }
 
 const MCP_TOKEN_MIN_LENGTH = 24;
@@ -2149,7 +2208,7 @@ async function backupPage(ctx) {
       <div class="form-actions form-actions--start">
         <button class="btn primary" type="submit">下载备份文件</button>
       </div>
-      <p class="hint">填写密码会导出 AES-256-GCM 加密备份，恢复时需要同一密码。包含文章正文、页面、分类、标签、评论、索引、站点配置与用户；不含附件二进制、会话与 WebDAV 密码。</p>
+      <p class="hint">填写密码会导出 AES-256-GCM 加密备份，恢复时需要同一密码。包含文章正文、页面、分类、标签、评论、索引、站点配置与用户；不含附件二进制、会话、密码哈希、2FA 密钥与 WebDAV 密码。恢复后凭据沿用本机；换机恢复请运行 <code>node --experimental-sqlite scripts/reset-password.mjs --user admin</code> 重置密码。</p>
     </form>
   </div>
 

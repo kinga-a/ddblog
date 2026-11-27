@@ -1,3 +1,17 @@
+function escHtml(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+  );
+}
+function safeUrl(v) {
+  try {
+    const u = new URL(String(v == null ? "" : v), window.location.origin);
+    return /^https?:$/.test(u.protocol) ? u.href : "#";
+  } catch {
+    return "#";
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   /* 初始化昼夜模式 */
   {
@@ -579,10 +593,10 @@ document.addEventListener("DOMContentLoaded", () => {
           let scrollStr = "";
           for (let key in res) {
             const item = res[key];
-            barStr += `<div class="item" data-type="${key}">${key}</div>`;
+            barStr += `<div class="item" data-type="${escHtml(key)}">${escHtml(key)}</div>`;
             scrollStr += `
                             <ul class="scroll" data-type="${key}">
-								${item.map((_) => `<li class="item" data-text="${_.data}">${key === "颜文字" ? `${_.icon}` : `<img src="${window.Blog.THEME_URL + _.icon}" alt="${_.data}"/>`}</li>`).join("")}
+								${item.map((_) => `<li class="item" data-text="${escHtml(_.data)}">${key === "颜文字" ? `${escHtml(_.icon)}` : `<img src="${escHtml(safeUrl(window.Blog.THEME_URL + _.icon))}" alt="${escHtml(_.data)}"/>`}</li>`).join("")}
                             </ul>
                         `;
           }
