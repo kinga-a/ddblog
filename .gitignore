@@ -3,7 +3,9 @@ node_modules/
 *_TODO.md
 STICKY_BADGE_TODO.md
 public/
+edge-functions/
 .dev-kv.json
 data/
 data/*.sqlite-shm
 data/*.sqlite-wal
+*.log
