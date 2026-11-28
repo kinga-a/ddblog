@@ -2,7 +2,7 @@
  * 密码与随机工具 —— PBKDF2-SHA256（Web Crypto）
  * 存储格式: pbkdf2$<iterations>$<salt_b64>$<hash_b64>
  */
-const ITERATIONS = 600000; // OWASP 对 PBKDF2-SHA256 的现行建议值；旧哈希在登录成功时自动升级（见 passwordNeedsUpgrade）
+const ITERATIONS = 100000; // PBKDF2-SHA256 迭代次数；旧哈希在登录成功时自动升级（见 passwordNeedsUpgrade）
 
 export function randomHex(bytes = 16) {
   const arr = new Uint8Array(bytes);
