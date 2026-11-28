@@ -1584,26 +1584,27 @@ async function settingsPage(ctx) {
       <div class="item"><label>每页文章数</label><input type="number" name="pageSize" value="${o.pageSize || 10}" min="1" max="50"></div>
       <div class="item"><label>建站日期（运行时间）</label><input type="text" name="j_JBirthDay" value="${esc(theme.JBirthDay || '')}" placeholder="2024/01/01（可省略时间）"></div>
       <div class="item"><label>SEO 关键词</label><input type="text" name="keywords" value="${esc(o.keywords || '')}"></div>
-      <div class="item"><label>Logo 图片 URL</label><input type="text" name="j_JLogo" value="${esc(theme.JLogo || '')}"></div>
+      <div class="item"><label>Logo 图片 URL</label><input type="text" name="j_JLogo" value="${esc(theme.JLogo || '')}" placeholder="默认 ${esc(BLOG_DEFAULTS.JLogo)}"></div>
       <div class="item"><label>头像源</label><select name="j_JAvatarSource">
         <option value="weavatar" ${theme.JAvatarSource === 'weavatar' ? 'selected' : ''}>WeAvatar (weavatar.com)</option>
         <option value="cravatar" ${theme.JAvatarSource === 'cravatar' ? 'selected' : ''}>Cravatar (cravatar.cn)</option>
         <option value="gravatar" ${theme.JAvatarSource === 'gravatar' ? 'selected' : ''}>Gravatar (gravatar.com)</option>
       </select></div>
-      <div class="item"><label>Favicon URL</label><input type="text" name="j_JFavicon" value="${esc(theme.JFavicon || '')}"></div>
+      <div class="item"><label>Favicon URL</label><input type="text" name="j_JFavicon" value="${esc(theme.JFavicon || '')}" placeholder="默认 ${esc(BLOG_DEFAULTS.JFavicon)}"></div>
       <div class="item"><label>ICP 备案号</label><input type="text" name="j_JICP" value="${esc(theme.JICP || '')}"></div>
       <div class="item"><label>页脚自定义内容</label><input type="text" name="j_JFooter_Custom" value="${esc(theme.JFooter_Custom || '')}"></div>
     </div>
     <div class="settings-subhead settings-subhead--fill">其他</div>
-    <div class="settings-grid settings-grid--3">
+    <div class="settings-grid settings-grid--4">
       <div class="item"><label>传统分页</label>${onOffSelect('j_Pagination_Mode', theme.Pagination_Mode || 'off')}</div>
+      <div class="item"><label>阅读进度条</label>${onOffSelect('j_Progress_Bar', theme.Progress_Bar || 'on')}</div>
       <div class="item"><label>评论功能</label>${onOffSelect('j_JCommentStatus', theme.JCommentStatus)}</div>
       <div class="item"><label>评论默认状态</label><select name="commentStatus">
         <option value="approved" ${o.commentStatus !== 'waiting' ? 'selected' : ''}>直接发布</option>
         <option value="waiting" ${o.commentStatus === 'waiting' ? 'selected' : ''}>先审核后发布</option>
       </select></div>
     </div>
-    <p class="hint">传统分页：开启后显示 1/2/3 分页，点击翻页；关闭则显示「查看更多」，点击追加下一页，全部加载后按钮消失。</p>
+    <p class="hint">传统分页：开启后显示 1/2/3 分页，点击翻页；关闭则显示「查看更多」，点击追加下一页，全部加载后按钮消失。阅读进度条：开启后文章页顶部显示阅读进度。</p>
       </div>
     </section>
     </div>
@@ -1614,9 +1615,10 @@ async function settingsPage(ctx) {
     <div class="settings-grid">
       <div class="item"><label>侧栏博主昵称</label><input type="text" name="j_JAside_Author_Nick" value="${esc(theme.JAside_Author_Nick || '')}"></div>
       <div class="item"><label>侧栏博主链接</label><input type="text" name="j_JAside_Author_Link" value="${esc(theme.JAside_Author_Link || '')}"></div>
-      <div class="item"><label>侧栏博主头像 URL</label><input type="text" name="j_JAside_Author_Avatar" value="${esc(theme.JAside_Author_Avatar || '')}"></div>
-      <div class="item"><label>博主栏 / 侧边栏壁纸 URL</label><input type="text" name="j_JAside_Author_Image" value="${esc(theme.JAside_Author_Image || '')}"></div>
-      <div class="item item--full"><label>博主格言（Motto）</label><input type="text" name="j_JAside_Author_Motto" value="${esc(theme.JAside_Author_Motto || '')}"></div>
+      <div class="item"><label>侧栏博主头像 URL</label><input type="text" name="j_JAside_Author_Avatar" value="${esc(theme.JAside_Author_Avatar || '')}" placeholder="默认 weavatar"></div>
+      <div class="item"><label>博主栏 / 侧边栏壁纸 URL</label><input type="text" name="j_JAside_Author_Image" value="${esc(theme.JAside_Author_Image || '')}" placeholder="默认 ${esc(BLOG_DEFAULTS.JAside_Author_Image)}"></div>
+      <div class="item"><label>博主头像悬停图 URL</label><input type="text" name="j_JAside_Author_Hover" value="${esc(theme.JAside_Author_Hover || '')}" placeholder="默认 ${esc(BLOG_DEFAULTS.JAside_Author_Hover)}"></div>
+      <div class="item"><label>博主格言（Motto）</label><input type="text" name="j_JAside_Author_Motto" value="${esc(theme.JAside_Author_Motto || '')}" placeholder="默认 ${esc(BLOG_DEFAULTS.JAside_Author_Motto)}"></div>
     </div>
     <div class="settings-subhead">天气板块</div>
     <div class="settings-grid">
@@ -1633,8 +1635,8 @@ async function settingsPage(ctx) {
           </span>
         </div>
       </div>
-      <div class="item"><label>天气预报天数</label><input type="number" name="j_JWeather_Days" value="${esc(theme.JWeather_Days || '4')}" min="1" max="7"></div>
-      <div class="item"><label>天气接口 URL</label><input type="text" name="j_JWeather_Api" value="${esc(theme.JWeather_Api || '')}" placeholder="支持 {city} / {adcode} 占位符"></div>
+      <div class="item"><label>天气预报天数</label><input type="number" name="j_JWeather_Days" value="${esc(theme.JWeather_Days || '5')}" min="1" max="7"></div>
+      <div class="item"><label>天气接口 URL</label><input type="text" name="j_JWeather_Api" value="${esc(theme.JWeather_Api || '')}" placeholder="默认 ${esc(BLOG_DEFAULTS.JWeather_Api)}"></div>
       <div class="item"><label>天气接口 API Key（可选）</label><input type="password" name="j_JWeather_Key" value="${esc(theme.JWeather_Key || '')}" autocomplete="new-password"></div>
     </div>
     <p class="hint">自动模式按访客 IP 定位（失败回退服务器 IP），手动模式填城市名或 6 位地区代码。默认使用 UApiPro 免费接口，自定义接口需返回 weather、temperature、forecast 字段；缓存 10 分钟，失败自动隐藏。</p>
@@ -1711,7 +1713,7 @@ async function saveSettings(ctx) {
       theme[name] = String(val).trim();
     } else if (name === 'JWeather_Days') {
       const days = parseInt(val, 10);
-      theme[name] = String(Math.min(7, Math.max(1, Number.isFinite(days) ? days : 4)));
+      theme[name] = String(Math.min(7, Math.max(1, Number.isFinite(days) ? days : 5)));
     } else {
       theme[name] = String(val);
     }

@@ -82,15 +82,41 @@ if (has('list')) {
 }
 
 const name = valueOf('user') || 'admin';
-const uid = kv.get(`usern:${encodeURIComponent(name)}`);
+const mail = valueOf('mail') || `${name}@ddblog.local`;
+let uid = kv.get(`usern:${encodeURIComponent(name)}`);
+let user;
+let creating = false;
 if (!uid) {
-  console.error(`未找到用户：${name}`);
-  listUsers();
-  db.close();
-  process.exit(1);
+  if (!has('create')) {
+    console.error(`未找到用户：${name}（如需新建请加 --create）`);
+    listUsers();
+    db.close();
+    process.exit(1);
+  }
+  const seqKey = 'seq:uid';
+  const next = (parseInt(kv.get(seqKey) || '0', 10) || 0) + 1;
+  uid = String(next);
+  kv.put(seqKey, uid);
+  user = {
+    uid: next,
+    name,
+    mail,
+    url: '',
+    screenName: name,
+    created: Math.floor(Date.now() / 1000),
+    activated: 0,
+    logged: 0,
+    group: 'administrator',
+    passwordHash: '',
+    totpEnabled: false,
+    totpSecret: null,
+    sessionVersion: 0,
+  };
+  creating = true;
+} else {
+  user = JSON.parse(kv.get(`user:${uid}`));
 }
 
-const user = JSON.parse(kv.get(`user:${uid}`));
 let password = valueOf('password');
 let generated = false;
 if (!password) {
@@ -110,11 +136,15 @@ if (!has('keep-totp')) {
   user.totpSecret = null;
 }
 kv.put(`user:${uid}`, JSON.stringify(user));
+if (creating) {
+  kv.put(`usern:${encodeURIComponent(name)}`, String(uid));
+  if (mail) kv.put(`userm:${encodeURIComponent(mail)}`, String(uid));
+}
 
 let sessions = 0;
 for (const key of kv.list('sess:')) {
   try {
-    if (JSON.parse(kv.get(key))?.uid === uid) {
+    if (Number(JSON.parse(kv.get(key))?.uid) === Number(uid)) {
       kv.del(key);
       sessions += 1;
     }
@@ -123,7 +153,7 @@ for (const key of kv.list('sess:')) {
   }
 }
 
-console.log(`已重置 ${name} 的密码${has('keep-totp') ? '' : '，并关闭两步验证'}。`);
+console.log(creating ? `已创建管理员 ${name}（${mail}）。` : `已重置 ${name} 的密码${has('keep-totp') ? '' : '，并关闭两步验证'}。`);
 if (generated) console.log(`临时密码（只显示一次）：${password}`);
 console.log(`已注销 ${sessions} 个旧会话。请立即登录后台并修改密码。`);
 db.close();

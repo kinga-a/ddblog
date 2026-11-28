@@ -57,7 +57,7 @@
   function render(target, data) {
     var now = new Date();
     var week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
-    var maxDays = parseInt(target.dataset.days || '4', 10) || 4;
+    var maxDays = parseInt(target.dataset.days || '5', 10) || 5;
     var days = (data.days || []).slice(0, maxDays);
     var range = data.tempMax != null || data.tempMin != null
       ? '<div class="blog_weather__range">' + num(data.tempMax, '°') + ' / ' + num(data.tempMin, '°') + '</div>'

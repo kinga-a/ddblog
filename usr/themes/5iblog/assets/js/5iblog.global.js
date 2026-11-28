@@ -494,46 +494,46 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-    /* 小屏幕伸缩侧边栏 */
+    /* 小屏幕伸缩侧边栏 / 搜索面板：打开时锁定 html 与 body 滚动，
+       并配合 CSS overscroll-behavior: contain，避免背景文章跟随滑动 */
   {
+    const lockPageScroll = () => $("html, body").addClass("is-drawer-open");
+    const unlockPageScroll = () => $("html, body").removeClass("is-drawer-open");
+
     $(".blog_header__above-slideicon").on("click", function () {
       /* 关闭搜索框 */
       $(".blog_header__searchout").removeClass("active");
       /* 处理开启关闭状态 */
       if ($(".blog_header__slideout").hasClass("active")) {
-        $("body").css("overflow", "");
+        unlockPageScroll();
         $(".blog_header__mask").removeClass("active slideout");
         $(".blog_header__slideout").removeClass("active");
       } else {
-        $("body").css("overflow", "hidden");
+        lockPageScroll();
         $(".blog_header__mask").addClass("active slideout");
         $(".blog_header__slideout").addClass("active");
       }
     });
-  }
 
-  /* 小屏幕搜索框 */
-  {
+    /* 小屏幕搜索框 */
     $(".blog_header__above-searchicon").on("click", function () {
       /* 关闭侧边栏 */
       $(".blog_header__slideout").removeClass("active");
       /* 处理开启关闭状态 */
       if ($(".blog_header__searchout").hasClass("active")) {
-        $("body").css("overflow", "");
+        unlockPageScroll();
         $(".blog_header__mask").removeClass("active slideout");
         $(".blog_header__searchout").removeClass("active");
       } else {
-        $("body").css("overflow", "hidden");
+        lockPageScroll();
         $(".blog_header__mask").addClass("active");
         $(".blog_header__searchout").addClass("active");
       }
     });
-  }
 
-  /* 点击遮罩层关闭 */
-  {
+    /* 点击遮罩层关闭 */
     $(".blog_header__mask").on("click", function () {
-      $("body").css("overflow", "");
+      unlockPageScroll();
       $(".blog_header__mask").removeClass("active slideout");
       $(".blog_header__searchout").removeClass("active");
       $(".blog_header__slideout").removeClass("active");

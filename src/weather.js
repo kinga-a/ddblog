@@ -51,8 +51,8 @@ const WEEK_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '�
 /** 读主题设置并做边界处理；JWeather_Status 默认 off */
 export function weatherConfig(options) {
   const blog = options?.blog || {};
-  const rawDays = parseInt(blog.JWeather_Days || '4', 10);
-  const days = Math.min(MAX_DAYS, Math.max(1, Number.isFinite(rawDays) ? rawDays : 4));
+  const rawDays = parseInt(blog.JWeather_Days || '5', 10);
+  const days = Math.min(MAX_DAYS, Math.max(1, Number.isFinite(rawDays) ? rawDays : 5));
   return {
     enabled: blog.JWeather_Status === 'on',
     // auto：不传城市，交给接口按请求 IP 自动定位；manual：使用 JWeather_City

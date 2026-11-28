@@ -2364,3 +2364,44 @@ body.auth {
   height: 16px;
   margin: 0;
 }
+
+/* ---------- 全局细滚动条：轨道透明，滑块半透明，悬停加深 ---------- */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, .22) transparent;
+}
+html[data-admin-theme='dark'] {
+  scrollbar-color: rgba(255, 255, 255, .2) transparent;
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, .2);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, .4);
+}
+html[data-admin-theme='dark'] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .2);
+}
+html[data-admin-theme='dark'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, .4);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-admin-theme='light']) {
+    scrollbar-color: rgba(255, 255, 255, .2) transparent;
+  }
+  html:not([data-admin-theme='light']) ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, .2);
+  }
+  html:not([data-admin-theme='light']) ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, .4);
+  }
+}

@@ -247,7 +247,7 @@ await test('主题：搜索面板结构与脚本齐备（对齐 5i.ink）', asyn
     assert.ok(/^\/(archives\/\d+\/|attachment\/\d+\/|[^/]+\/)/.test(h), `下拉条目链接非法：${h}`);
   }
   // 联想渲染脚本必须被引入
-  assert.ok(html.includes('assets/js/5iblog.search.js'), '未引入 5iblog.search.js，搜索框点了没反应');
+  assert.ok(html.includes('assets/js/5iblog.search.min.js'), '未引入 5iblog.search.min.js，搜索框点了没反应');
   // 下拉容器（联想结果挂载点）必须落在 .blog_header__above-search 之内
   const aboveAt = html.indexOf('class="blog_header__above-search"');
   const resultAt = html.indexOf('class="result"');

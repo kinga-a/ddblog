@@ -50,7 +50,8 @@ export const BLOG_DEFAULTS = {
   JBirthDay: '',
   JDocumentTitle: '',
   JAside_Author_Image: '/usr/themes/5iblog/assets/img/aside_author_image.jpg',
-  JAside_Author_Avatar: '/usr/themes/5iblog/assets/img/tx.gif',
+  JAside_Author_Avatar: '',
+  JAside_Author_Hover: '/usr/themes/5iblog/assets/img/aside-author-hover.gif',
   JAside_Author_Nick: '',
   JAside_Author_Link: '#',
   JAside_Author_Motto: 'https://v1.jinrishici.com/rensheng.txt',
@@ -64,8 +65,9 @@ export const BLOG_DEFAULTS = {
   JWeather_City: '北京',
   JWeather_Api: 'https://uapis.cn/api/v1/misc/weather?city={city}&lang=zh&extended=true&forecast=true',
   JWeather_Key: '',
-  JWeather_Days: '4',
+  JWeather_Days: '5',
   JCommentStatus: 'on',
+  Progress_Bar: 'on',
   JIndex_Hot: 'off',
   JIndex_Carousel_Status: 'off',
   JIndex_Carousel: '',
@@ -92,6 +94,16 @@ function assetsUrl(opts, path) {
 /** 博主栏背景图与侧边栏壁纸共用；空值统一回退默认图，避免一处为空、一处有图 */
 function asideBackground(options) {
   return options?.blog?.JAside_Author_Image || BLOG_DEFAULTS.JAside_Author_Image;
+}
+
+/**
+ * 侧栏博主卡片悬停图：只允许 http(s) 或站内相对地址，
+ * 并编码 CSS 中可能截断 url() 的字符，避免样式注入。
+ */
+function authorHoverImage(options) {
+  const raw = String(options?.blog?.JAside_Author_Hover || '').trim();
+  if (!raw || !/^(https?:\/\/|\/|\.\/)/i.test(raw)) return BLOG_DEFAULTS.JAside_Author_Hover;
+  return encodeURI(raw).replace(/["'()\\;]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 }
 
 /**
@@ -261,7 +273,8 @@ ${imagePreconnect}
     MOTTO: \`${escapeHtml(options.blog.JAside_Author_Motto || '')}\`,
     PAGE_SIZE: ${ctx.pageSize || 10},
     TOTAL_PAGES: ${ctx.list && Number.isFinite(ctx.list.pages) ? ctx.list.pages : 1},
-    PAGINATION_MODE: \`${ctx.options.blog.Pagination_Mode || 'off'}\`
+    PAGINATION_MODE: \`${ctx.options.blog.Pagination_Mode || 'off'}\`,
+    PROGRESS_BAR: \`${ctx.options.blog.Progress_Bar || 'on'}\`
   }
 </script>
 <style>
@@ -318,7 +331,7 @@ function scripts(ctx, extra = []) {
     a('assets/js/5iblog.global.min.js'),
     a('assets/js/5iblog.weather.min.js'),
     a('assets/js/5iblog.short.min.js'),
-    a('assets/js/5iblog.search.js'),
+    a('assets/js/5iblog.search.min.js'),
     // 仅内容详情页需要：图片灯箱与评论画图
     ...(ctx.post ? [a('assets/lib/fancybox@3.5.7/fancybox.min.js'), a('assets/lib/sketchpad/sketchpad.min.js')] : []),
     // 仅正文出现音乐短代码时才加载播放器
@@ -351,8 +364,8 @@ function scripts(ctx, extra = []) {
 /** 天气卡片：桌面侧栏与移动端抽屉共用配置，用 id 区分容器 */
 function weatherCardHtml(options, id) {
   if (options.blog.JWeather_Status !== 'on') return '';
-  const rawDays = parseInt(options.blog.JWeather_Days || '4', 10);
-  const weatherDays = Math.min(7, Math.max(1, Number.isFinite(rawDays) ? rawDays : 4));
+  const rawDays = parseInt(options.blog.JWeather_Days || '5', 10);
+  const weatherDays = Math.min(7, Math.max(1, Number.isFinite(rawDays) ? rawDays : 5));
   const weatherMode = options.blog.JWeather_Mode === 'manual' ? 'manual' : 'auto';
   // EdgeOne 上 UApiPro 对浏览器直连会触发 429；统一走服务端（GEO + KV 缓存）
   const weatherDirect = '0';
@@ -538,7 +551,7 @@ async function asideBlock(ctx) {
   ]);
 
   let html = `<aside class="blog_aside">
-  <section class="blog_aside__item author">
+  <section class="blog_aside__item author" style="--aside-author-hover:url(${authorHoverImage(options)})">
     <img width="100%" height="120" class="image lazyload" src="${LAZYLOAD}" data-src="${escapeHtml(asideBackground(options))}" alt="博主栏壁纸"  decoding="async" / decoding="async">
     <div class="user">
       <img width="75" height="75" class="avatar lazyload" src="${LAZYLOAD}" data-src="${escapeHtml(options.blog.JAside_Author_Avatar || avatarUrl(owner.mail, SIDEBAR_AVATAR_SIZE, avatarSource))}" alt="博主头像"  decoding="async" / decoding="async">
@@ -1116,7 +1129,7 @@ export async function renderGuestbookWall(ctx, page) {
   const a = (p) => assetsUrl(options, p);
   return await layout(ctx, {
     title: `${escapeHtml(page.title)} - ${escapeHtml(options.title)}`,
-    js: [a('assets/js/5iblog.guestbook.js')],
+    js: [a('assets/js/5iblog.guestbook.min.js')],
   });
 }
 

@@ -141,7 +141,7 @@ await test('开启后：页面出现容器，API 返回中文数据并缓存', a
     j_JWeather_Mode: 'manual',
     j_JWeather_City: '北京',
     j_JWeather_Api: 'https://uapis.cn/api/v1/misc/weather?city={city}&lang=zh&extended=true&forecast=true',
-    j_JWeather_Days: '4',
+    j_JWeather_Days: '5',
   });
   const page = await (await call('GET', '/')).text();
   assert.ok(page.includes('id="blog-weather"'), '开启后应渲染天气容器');
@@ -149,7 +149,7 @@ await test('开启后：页面出现容器，API 返回中文数据并缓存', a
   const posAuthor = page.indexOf('blog_header__slideout-author');
   const posWeather = page.indexOf('blog-weather-slideout');
   assert.ok(posAuthor !== -1 && posWeather > posAuthor, '抽屉天气应位于博主信息之后');
-  assert.ok(page.includes('data-days="4"'));
+  assert.ok(page.includes('data-days="5"'));
   assert.ok(page.includes('data-mode="manual"'), '手动模式应写入容器');
   assert.ok(page.includes('data-direct="0"'), '手动模式不应启用浏览器直连');
   assert.ok(page.includes('blog_weather_aside'), '天气容器应使用独立类名');
@@ -162,7 +162,7 @@ await test('开启后：页面出现容器，API 返回中文数据并缓存', a
   assert.equal(payload.data.city, '北京');
   assert.equal(payload.data.weather, '雾');
   assert.equal(payload.data.temperature, 5);
-  assert.equal(payload.data.days.length, 4);
+  assert.equal(payload.data.days.length, 5);
   assert.equal(payload.data.days[0].week, '周四');
   assert.equal(payload.data.days[0].weather, '晴');
   assert.equal(fetchCalls.length, 1);

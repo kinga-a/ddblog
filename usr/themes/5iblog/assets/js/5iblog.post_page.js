@@ -380,6 +380,7 @@ if (document.readyState === 'loading') {
    （合成层，不触发布局/重绘）；可滚动高度只在初始化/resize/load 时
    测量，不在滚动里读布局。 */
 function blogReadingProgressInit() {
+  if (window.Blog && window.Blog.PROGRESS_BAR === 'off') return;
   if (!document.querySelector('.blog_detail')) return;
   var bar = document.createElement('div');
   bar.className = 'blog_reading-progress';

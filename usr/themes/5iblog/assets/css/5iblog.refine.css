@@ -970,3 +970,38 @@ html body .blog_detail__article .blog_links__avatar {
   min-width: 40px;
   min-height: 40px;
 }
+
+/* 侧栏博主卡片悬停图：后台可配置，空值回退默认 GIF */
+html body .blog_aside__item.author::after {
+  background-image: var(--aside-author-hover, url(../img/aside-author-hover.gif));
+}
+
+/* ---------- 全局细滚动条：轨道透明，滑块半透明，悬停加深 ---------- */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(48, 49, 51, .24) transparent;
+}
+html[data-night='night'] {
+  scrollbar-color: rgba(255, 255, 255, .22) transparent;
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(48, 49, 51, .22);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(48, 49, 51, .42);
+}
+html[data-night='night'] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .2);
+}
+html[data-night='night'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, .4);
+}
