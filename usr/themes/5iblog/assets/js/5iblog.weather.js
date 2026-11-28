@@ -55,6 +55,7 @@
   }
 
   function render(target, data) {
+    target.classList.remove('is-loading');
     var now = new Date();
     var week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
     var maxDays = parseInt(target.dataset.days || '5', 10) || 5;
@@ -101,6 +102,7 @@
 
   function removeAll() {
     targets.forEach(function (target) {
+      target.classList.remove('is-loading');
       var section = target.closest ? target.closest('.blog_weather_aside, .blog_header__slideout-weather') : null;
       if (section) section.remove();
     });
@@ -226,6 +228,11 @@
     renderAll(cached);
     return;
   }
+
+  // 首次请求期间显示骨架，避免侧栏天气区域空白
+  targets.forEach(function (t) {
+    if (!t.classList.contains('is-ready')) t.classList.add('is-loading');
+  });
 
   var directAllowed = cfg.dataset.mode !== 'manual' && cfg.dataset.direct === '1';
   if (!directAllowed) {

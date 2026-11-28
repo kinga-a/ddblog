@@ -112,18 +112,18 @@ async function handleFrontendInner(ctx) {
   // ---- 留言板：页面字段 mode=guestbook 时渲染便签墙（不再依赖站点设置开关）----
   if (path === '/guestbook' || path === '/guestbook/') {
     let page = await db.getContentBySlug('guestbook', 'page');
-    if (!page && !IS_NODE) page = await ensureDefaultPage(db, 'guestbook');
-    // 页面被删除 / Node 预览未创建时用内置文案兜底，避免导航链接 404
+    // 页面被删除或本地预览未创建时自愈，否则兜底页没有 cid，表单会提交到 /comment/undefined
+    if (!page) page = await ensureDefaultPage(db, 'guestbook');
     page = page || DEFAULT_PAGES.guestbook;
     if (page.status === 'publish' && page.fields?.mode === 'guestbook') {
       return html(await theme.renderGuestbookWall(ctx, page));
     }
   }
 
-  // ---- 关于页（导航「关于本站」）：优先独立页面 slug=about；边缘端首次访问自动创建 ----
+  // ---- 关于页（导航「关于本站」）：优先独立页面 slug=about；缺失时自愈 ----
   if (path === '/about' || path === '/about/') {
     let page = await db.getContentBySlug('about', 'page');
-    if (!page && !IS_NODE) page = await ensureDefaultPage(db, 'about');
+    if (!page) page = await ensureDefaultPage(db, 'about');
     if (page && page.status === 'publish') return renderSingle(ctx, page);
     return html(await theme.renderAboutPage(ctx));
   }

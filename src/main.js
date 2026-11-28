@@ -7,6 +7,7 @@ import { createDatabase } from './db.js';
 import { currentUser } from './auth/session.js';
 import { handleInstall } from './controllers/install.js';
 import { handleAdmin } from './controllers/admin.js';
+import { handleAdminReset } from './controllers/admin-reset.js';
 import { handleFrontend } from './controllers/frontend.js';
 import { handleMcp } from './mcp.js';
 import { escapeHtml } from './render/markdown.js';
@@ -164,6 +165,11 @@ export default async function onRequest(context) {
         return done(await runAction(actionMatch[1], ctx));
       }
       return done(new Response('Action Not Found', { status: 404 }));
+    }
+
+    // ---- 管理员重置（仅在配置 ADMIN_RESET_TOKEN 时启用）----
+    if (path === '/admin/reset' || path === '/admin/reset/') {
+      return done(await handleAdminReset(ctx));
     }
 
     // ---- 后台 ----

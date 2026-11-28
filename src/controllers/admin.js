@@ -440,6 +440,8 @@ function adminLayout(ctx, { title, active = '', body = '' }) {
     paintThemeBtn();
     if(themeBtn){
       themeBtn.addEventListener('click',function(){
+        rootEl.classList.add('theme-transition');
+        setTimeout(function(){rootEl.classList.remove('theme-transition');},360);
         var next=rootEl.getAttribute('data-admin-theme')==='dark'?'light':'dark';
         rootEl.setAttribute('data-admin-theme',next);
         try{localStorage.setItem('admin-theme',next);}catch(e){}
@@ -600,6 +602,20 @@ function adminLayout(ctx, { title, active = '', body = '' }) {
         });
     }
 
+    function markFormLoading(form){
+      var btn=form.querySelector('button[type="submit"]:not([disabled])');
+      if(btn){btn.classList.add('is-loading');btn.disabled=true;}
+    }
+    // 普通表单统一加载态；确认弹窗与压缩上传表单自行处理，避免取消确认后按钮被锁
+    document.addEventListener('submit',function(e){
+      var form=e.target;
+      if(!form||form.tagName!=='FORM') return;
+      if(e.defaultPrevented||form.dataset.loading) return;
+      if(form.hasAttribute('data-confirm')||form.hasAttribute('data-compress-upload')) return;
+      form.dataset.loading='1';
+      setTimeout(function(){markFormLoading(form);},0);
+    });
+
     // 自定义确认弹窗：表单带 data-confirm 时先拦下提交，弹窗确认后才放行
     // （替代原生 confirm()，样式与后台统一；全站删除/恢复/清空等危险操作都走它）
     var uiModal=document.querySelector('.ui-modal');
@@ -666,7 +682,7 @@ function adminLayout(ctx, { title, active = '', body = '' }) {
         if(!msg||form.dataset.confirmed) return;
         e.preventDefault();
         uiConfirm(msg).then(function(ok){
-          if(ok){form.dataset.confirmed='1';form.submit();}
+          if(ok){markFormLoading(form);form.dataset.confirmed='1';form.submit();}
         });
       });
     }
@@ -750,8 +766,11 @@ function adminLayout(ctx, { title, active = '', body = '' }) {
       e.preventDefault();
       form.dataset.compressing='1';
       var btn=form.querySelector('button[type="submit"]');
-      var oldText=btn?btn.textContent:'';
-      if(btn){btn.disabled=true;btn.textContent='处理中…';}
+      if(btn){markFormLoading(form);}
+      var prog=document.createElement('div');
+      prog.className='upload-progress';
+      prog.innerHTML='<i></i>';
+      form.appendChild(prog);
       compressImageFile(input.files[0]).then(function(file){
         var fd=new FormData();
         fd.append('file',file);
@@ -760,7 +779,8 @@ function adminLayout(ctx, { title, active = '', body = '' }) {
         window.location.href=res.url||'/admin/uploads';
       }).catch(function(){
         delete form.dataset.compressing;
-        if(btn){btn.disabled=false;btn.textContent=oldText;}
+        if(btn){btn.disabled=false;btn.classList.remove('is-loading');}
+        if(prog.parentNode) prog.parentNode.removeChild(prog);
         form.submit();
       });
     });
@@ -2210,7 +2230,7 @@ async function backupPage(ctx) {
       <div class="form-actions form-actions--start">
         <button class="btn primary" type="submit">下载备份文件</button>
       </div>
-      <p class="hint">填写密码会导出 AES-256-GCM 加密备份，恢复时需要同一密码。包含文章正文、页面、分类、标签、评论、索引、站点配置与用户；不含附件二进制、会话、密码哈希、2FA 密钥与 WebDAV 密码。恢复后凭据沿用本机；换机恢复请运行 <code>node --experimental-sqlite scripts/reset-password.mjs --user admin</code> 重置密码。</p>
+      <p class="hint">填写密码会导出 AES-256-GCM 加密备份，恢复时需要同一密码。包含文章正文、页面、分类、标签、评论、索引、站点配置与用户；不含附件二进制、会话、密码哈希、2FA 密钥与 WebDAV 密码。恢复后凭据沿用本机；换机恢复时，本地可运行 <code>node --experimental-sqlite scripts/reset-password.mjs --user admin</code>，Edge 部署请在环境中设置 <code>ADMIN_RESET_TOKEN</code> 后访问 <code>/admin/reset</code> 重置密码。</p>
     </form>
   </div>
 

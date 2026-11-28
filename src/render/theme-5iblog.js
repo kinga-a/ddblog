@@ -329,8 +329,9 @@ function scripts(ctx, extra = []) {
     a('assets/lib/extend/extend.min.js'),
     a('assets/lib/qmsg/qmsg.min.js'),
     a('assets/js/5iblog.global.min.js'),
-    a('assets/js/5iblog.weather.min.js'),
-    a('assets/js/5iblog.short.min.js'),
+    // 天气关闭时不加载脚本；短代码只在文章/页面详情加载
+    ...(ctx.options.blog.JWeather_Status === 'on' ? [a('assets/js/5iblog.weather.min.js')] : []),
+    ...(ctx.post ? [a('assets/js/5iblog.short.min.js')] : []),
     a('assets/js/5iblog.search.min.js'),
     // 仅内容详情页需要：图片灯箱与评论画图
     ...(ctx.post ? [a('assets/lib/fancybox@3.5.7/fancybox.min.js'), a('assets/lib/sketchpad/sketchpad.min.js')] : []),
@@ -499,7 +500,7 @@ async function headerBlock(ctx) {
     <div class="blog_container">
       <svg class="blog_header__above-slideicon" viewBox="0 0 1152 1024" xmlns="http://www.w3.org/2000/svg" width="20" height="20"><path d="M76.032 872a59.968 59.968 0 1 0 0 120h999.936a59.968 59.968 0 1 0 0-120H76.032zm16-420.032a59.968 59.968 0 1 0 0 120h599.936a59.968 59.968 0 0 0 0-119.936H92.032zM76.032 32a59.968 59.968 0 1 0 0 120h999.936a60.032 60.032 0 0 0 0-120H76.032z"/></svg>
       <a title="${escapeHtml(options.title)}" class="blog_header__above-logo" href="/">
-        <img class="lazyload" src="${LAZYLOAD}" data-src="${escapeHtml(options.blog.JLogo)}" alt="${escapeHtml(options.title)}"  decoding="async" / decoding="async">
+        <img class="lazyload" src="${LAZYLOAD}" data-src="${escapeHtml(options.blog.JLogo || BLOG_DEFAULTS.JLogo)}" alt="${escapeHtml(options.title)}"  decoding="async" / decoding="async">
       </a>
       <nav class="blog_header__above-nav">
         <a class="item${isIndex ? ' active' : ''}" href="/" title="首页">首页</a>

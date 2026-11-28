@@ -39,6 +39,7 @@ function initBlogSearch() {
   var active = -1; // 高亮项下标
   var lastKeyword = null;
   var hasQuery = false; // 输入框里是否有关键字
+  var searchSeq = 0; // 请求序号：旧请求结束时不要清掉新请求的加载态
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -108,6 +109,8 @@ function initBlogSearch() {
     if (inflight && inflight.abort) inflight.abort();
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     inflight = ctrl;
+    var seq = ++searchSeq;
+    above.classList.add('is-loading');
     fetch(API + '?routeType=search&s=' + encodeURIComponent(kw) + '&pageSize=8', {
       headers: { Accept: 'application/json' },
       signal: ctrl ? ctrl.signal : undefined,
@@ -122,6 +125,9 @@ function initBlogSearch() {
       })
       .catch(function () {
         // 主动 abort 或网络失败：保持当前列表，不要闪成空
+      })
+      .then(function () {
+        if (seq === searchSeq) above.classList.remove('is-loading');
       });
   }
 
@@ -137,7 +143,9 @@ function initBlogSearch() {
     hasQuery = !!kw;
     if (!kw) {
       lastKeyword = null;
+      if (inflight && inflight.abort) inflight.abort();
       inflight = null;
+      above.classList.remove('is-loading');
       render([]);
       return;
     }

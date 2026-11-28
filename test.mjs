@@ -68,7 +68,7 @@ const { default: onRequest } = await import('./src/main.js');
 let cookie = '';
 let reqCount = 0;
 
-async function call(method, path, { form, redirect = false } = {}) {
+async function call(method, path, { form, redirect = false, env = {} } = {}) {
   reqCount++;
   const headers = {};
   if (cookie) headers['Cookie'] = cookie;
@@ -78,7 +78,7 @@ async function call(method, path, { form, redirect = false } = {}) {
     body = new URLSearchParams(form).toString();
   }
   const request = new Request(`https://blog.example.com${path}`, { method, headers, body, redirect: redirect ? 'follow' : 'manual' });
-  const res = await onRequest({ request, env: {}, params: {}, waitUntil: () => {} });
+  const res = await onRequest({ request, env, params: {}, waitUntil: () => {} });
   const setCookie = res.headers.get('Set-Cookie');
   if (setCookie) cookie = setCookie.split(';')[0];
   return res;
@@ -1977,6 +1977,34 @@ await test('页面未设置 guestbook 模式时按普通页面渲染', async () 
   const html = await (await call('GET', '/plain-page/')).text();
   assert.ok(!html.includes('blog_wall__board'), '普通页面不应渲染便签墙');
   assert.ok(html.includes('普通正文'));
+});
+
+await test('Edge 重置入口：未配置 token 时 404', async () => {
+  const res = await call('GET', '/admin/reset');
+  assert.equal(res.status, 404);
+});
+
+await test('Edge 重置入口：错误 token 被拒绝', async () => {
+  const res = await call('POST', '/admin/reset', {
+    env: { ADMIN_RESET_TOKEN: 'reset-secret' },
+    form: { token: 'wrong', name: 'admin', password: 'newpass1234', password2: 'newpass1234' },
+  });
+  assert.equal(res.status, 200);
+  assert.ok((await res.text()).includes('Token 不正确'));
+});
+
+await test('Edge 重置入口：正确 token 重置密码并关闭 2FA', async () => {
+  const res = await call('POST', '/admin/reset', {
+    env: { ADMIN_RESET_TOKEN: 'reset-secret' },
+    form: { token: 'reset-secret', name: 'admin', password: 'newpass1234', password2: 'newpass1234' },
+  });
+  assert.equal(res.status, 302);
+  assert.ok(String(res.headers.get('location')).includes('/admin/login'));
+  cookie = '';
+  const login = await call('POST', '/admin/login', {
+    form: { name: 'admin', password: 'newpass1234', step: 'password' },
+  });
+  assert.ok([302, 303].includes(login.status), '重置后应能用新密码登录');
 });
 
 // ================= 汇总 =================

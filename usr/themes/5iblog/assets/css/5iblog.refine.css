@@ -1005,3 +1005,78 @@ html[data-night='night'] ::-webkit-scrollbar-thumb {
 html[data-night='night'] ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, .4);
 }
+
+/* 手机端滑出侧边栏/搜索面板：隐藏滚动条，保留触摸滚动 */
+@media (max-width: 760px) {
+  html body .blog_header__slideout,
+  html body .blog_header__searchout {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  html body .blog_header__slideout::-webkit-scrollbar,
+  html body .blog_header__searchout::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+}
+
+/* ---------- 加载与过渡 ---------- */
+/* 图片懒加载：加载中轻微透明，完成时淡入 */
+html body img.lazyloading { opacity: .35; transition: opacity .3s ease; }
+html body img.lazyloaded { opacity: 1; transition: opacity .35s ease; }
+
+/* 搜索联想加载指示 */
+html body .blog_header__above-search { position: relative; }
+html body .blog_header__above-search.is-loading::after {
+  content: "";
+  position: absolute;
+  right: 42px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border: 2px solid var(--line, #e5e7eb);
+  border-top-color: var(--theme, #5b6ee1);
+  border-radius: 50%;
+  animation: blog-load-spin .8s linear infinite;
+  pointer-events: none;
+}
+
+/* 天气卡片骨架 */
+html body .blog_weather.is-loading {
+  position: relative;
+  min-height: 148px;
+  overflow: hidden;
+  border-radius: var(--r-md, 10px);
+}
+html body .blog_weather.is-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--weather-soft, #f2f3f5) 25%, rgba(255, 255, 255, .55) 37%, var(--weather-soft, #f2f3f5) 63%);
+  background-size: 400% 100%;
+  animation: blog-weather-shimmer 1.4s linear infinite;
+}
+@keyframes blog-weather-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+
+/* 昼夜模式切换过渡 */
+html.theme-transition,
+html.theme-transition body,
+html.theme-transition body * {
+  transition: background-color .25s ease, color .25s ease, border-color .25s ease !important;
+}
+
+/* 同源页面切换渐进增强（支持的浏览器生效） */
+@view-transition { navigation: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  html body img.lazyloading,
+  html body img.lazyloaded { opacity: 1; transition: none; }
+  html body .blog_weather.is-loading::after { animation: none; }
+  html.theme-transition * { transition: none !important; }
+  @view-transition { navigation: none; }
+}

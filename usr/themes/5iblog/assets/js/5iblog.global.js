@@ -24,6 +24,9 @@ document.addEventListener("DOMContentLoaded", () => {
       $(".blog_action_item.mode .icon-2").addClass("active");
     }
     $(".blog_action_item.mode").on("click", () => {
+      const html = $("html");
+      html.addClass("theme-transition");
+      setTimeout(() => html.removeClass("theme-transition"), 360);
       if (localStorage.getItem("data-night")) {
         $(".blog_action_item.mode .icon-1").removeClass("active");
         $(".blog_action_item.mode .icon-2").addClass("active");
