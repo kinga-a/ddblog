@@ -2245,6 +2245,7 @@ async function backupPage(ctx) {
           <option value="replace">覆盖：先写入新数据，成功后再清理旧内容</option>
         </select></div>
       </div>
+      <p class="hint" data-backup-file>选择文件后会显示大小</p>
       <div class="item"><label>备份密码（加密备份必填）</label><input type="password" name="password" autocomplete="off" placeholder="未加密备份可留空"></div>
       <div class="item"><label class="check-inline"><input type="checkbox" name="confirm" value="1" required> 我已知晓恢复会修改现有数据</label></div>
       <button class="btn primary" type="submit">开始恢复</button>
@@ -2254,28 +2255,105 @@ async function backupPage(ctx) {
       (function () {
         var form = document.querySelector('form[data-backup-import]');
         if (!form) return;
+        var fileInput = form.querySelector('input[type="file"][name="file"]');
+        var fileTip = form.querySelector('[data-backup-file]');
+        var restoring = false;
+
+        function fmtSize(n) {
+          if (!n) return '0 B';
+          if (n < 1024) return n + ' B';
+          if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+          return (n / 1024 / 1024).toFixed(2) + ' MB';
+        }
+        if (fileInput && fileTip) {
+          fileInput.addEventListener('change', function () {
+            if (fileInput.files && fileInput.files.length) fileTip.textContent = '已选择：' + fileInput.files[0].name + '（' + fmtSize(fileInput.files[0].size) + '）';
+            else fileTip.textContent = '选择文件后会显示大小';
+          });
+        }
+
+        function guard(e) {
+          if (!restoring) return;
+          e.preventDefault();
+          e.returnValue = '';
+        }
+        function setStatus(mask, text) {
+          var el = mask.querySelector('.backup-restore-status');
+          if (el) el.textContent = text;
+        }
+        function lock(on) {
+          var els = form.querySelectorAll('input,select,button');
+          for (var i = 0; i < els.length; i++) els[i].disabled = on;
+        }
+        function decodeMsg(v) {
+          try { return decodeURIComponent(String(v).split('+').join(' ')); } catch (e) { return v; }
+        }
+        function showError(mask, msg) {
+          restoring = false;
+          window.removeEventListener('beforeunload', guard);
+          var spinner = mask.querySelector('.backup-restore-spinner');
+          if (spinner) spinner.style.display = 'none';
+          var title = mask.querySelector('.backup-restore-title');
+          if (title) title.textContent = '恢复失败';
+          setStatus(mask, msg);
+          var bar = mask.querySelector('.backup-restore-bar');
+          if (bar) bar.style.display = 'none';
+          var hint = mask.querySelector('.backup-restore-hint');
+          if (hint) hint.textContent = '可以关闭窗口检查日志后重试';
+          var btn = document.createElement('button');
+          btn.className = 'btn sm';
+          btn.textContent = '关闭';
+          btn.addEventListener('click', function () {
+            mask.remove();
+            lock(false);
+          });
+          mask.querySelector('.backup-restore-dialog').appendChild(btn);
+        }
+
         form.addEventListener('submit', function (e) {
           e.preventDefault();
-          var fileInput = form.querySelector('input[type="file"][name="file"]');
+          if (restoring) return;
           if (!fileInput || !fileInput.files || !fileInput.files.length) return;
+          var file = fileInput.files[0];
           var password = form.querySelector('input[name="password"]').value || '';
           var mode = form.querySelector('select[name="mode"]').value || 'merge';
-          var confirm = form.querySelector('input[name="confirm"]').checked;
-          var button = form.querySelector('button[type="submit"]');
-          if (button) { button.classList.add('is-loading'); button.disabled = true; }
-          fileInput.files[0].text().then(function (text) {
+          var confirmed = form.querySelector('input[name="confirm"]').checked;
+          if (!confirmed) return;
+
+          restoring = true;
+          window.addEventListener('beforeunload', guard);
+          var mask = document.createElement('div');
+          mask.className = 'backup-restore-mask';
+          mask.innerHTML = '<div class="backup-restore-dialog" role="dialog" aria-modal="true" aria-live="polite">' +
+            '<div class="backup-restore-spinner"></div>' +
+            '<div class="backup-restore-title">正在恢复备份</div>' +
+            '<div class="backup-restore-status">准备中…</div>' +
+            '<div class="backup-restore-bar"><i></i></div>' +
+            '<div class="backup-restore-hint">请勿关闭页面或刷新浏览器</div>' +
+            '</div>';
+          document.body.appendChild(mask);
+          lock(true);
+          setStatus(mask, '正在读取备份文件…');
+
+          file.text().then(function (text) {
+            setStatus(mask, '正在上传并写入数据…');
             return fetch('/admin/backup', {
               method: 'POST',
               credentials: 'same-origin',
               headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-              body: JSON.stringify({ op: 'import', data: text, password: password, mode: mode, confirm: confirm ? '1' : '0' }),
+              body: JSON.stringify({ op: 'import', data: text, password: password, mode: mode, confirm: confirmed ? '1' : '0' }),
             });
           }).then(function (res) {
             if (!res.ok) throw new Error('HTTP ' + res.status);
-            window.location.href = res.url || '/admin/backup';
-          }).catch(function () {
-            if (button) { button.classList.remove('is-loading'); button.disabled = false; }
-            alert('恢复请求失败，请重试或查看 EdgeOne 函数日志');
+            var url = res.url || '/admin/backup';
+            var err = url.match(/[?&]err=([^&]*)/);
+            if (err) { showError(mask, decodeMsg(err[1])); return; }
+            setStatus(mask, '恢复成功，正在刷新…');
+            restoring = false;
+            window.removeEventListener('beforeunload', guard);
+            setTimeout(function () { window.location.href = url; }, 500);
+          }).catch(function (err) {
+            showError(mask, err && err.message ? err.message : '恢复请求失败，请检查网络或日志');
           });
         });
       })();

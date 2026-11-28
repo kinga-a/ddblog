@@ -2470,3 +2470,56 @@ html.theme-transition body * {
   .upload-progress i { animation: none; left: 0; width: 100%; }
   html.theme-transition * { transition: none !important; }
 }
+
+/* 备份恢复：全屏遮罩、阶段提示与不确定进度条 */
+.backup-restore-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, .42);
+  backdrop-filter: blur(2px);
+}
+.backup-restore-dialog {
+  width: min(420px, 92vw);
+  padding: 24px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--sh-3);
+  text-align: center;
+}
+.backup-restore-spinner {
+  width: 34px;
+  height: 34px;
+  margin: 0 auto 14px;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: admin-spin .8s linear infinite;
+}
+.backup-restore-title { font-weight: 650; color: var(--ink); font-size: 15px; }
+.backup-restore-status { margin-top: 8px; color: var(--ink-3); font-size: 13px; word-break: break-word; }
+.backup-restore-bar {
+  height: 5px;
+  margin-top: 14px;
+  background: var(--line-soft);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.backup-restore-bar i {
+  display: block;
+  height: 100%;
+  width: 35%;
+  background: var(--accent);
+  border-radius: 999px;
+  animation: upload-slide 1.2s ease-in-out infinite;
+}
+.backup-restore-hint { margin-top: 10px; color: var(--ink-4); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .backup-restore-spinner { animation: none; }
+  .backup-restore-bar i { animation: none; width: 100%; }
+}
