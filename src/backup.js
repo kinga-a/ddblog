@@ -29,8 +29,8 @@ export const BACKUP_PREFIXES = [
   'file:meta:',
 ];
 
-/** 单个导出/导入批次大小，避免一次并发打满平台限制 */
-const BATCH = 40;
+/** 单个导入批次大小；EdgeOne KV 对并发写入较敏感，改为小批量顺序写 */
+const BATCH = 5;
 
 /** 明确排除的键（第三方凭据、WebDAV 密码） */
 const EXCLUDED_KEYS = new Set(['opt:backup:webdav']);
@@ -175,28 +175,56 @@ export async function importBackup(db, obj, { mode = 'merge' } = {}) {
   const entries = Object.entries(obj.data).filter(([k]) => isBackupKey(k));
   if (!entries.length) throw new Error('备份文件里没有可恢复的数据');
 
-  if (mode === 'replace') {
-    const existing = (await db.kv.listKeys()).filter(isBackupKey);
-    for (let i = 0; i < existing.length; i += BATCH) {
-      await db.kv.deleteBatch(existing.slice(i, i + BATCH));
+  const keys = entries.map(([k]) => k);
+  const keySet = new Set(keys);
+  // 记录将被覆盖键的原始文本，写入失败时尽力回滚，避免把站点写成半损坏状态
+  const snapshot = new Map();
+  for (const key of keys) {
+    try {
+      snapshot.set(key, await db.kv.get(key, 'text'));
+    } catch {
+      snapshot.set(key, null);
     }
   }
 
-  let written = 0;
-  for (let i = 0; i < entries.length; i += BATCH) {
-    const chunk = entries.slice(i, i + BATCH);
-    const prepared = await Promise.all(
-      chunk.map(async ([key, value]) => [key, await mergeUserSecrets(db, key, value)])
-    );
-    await Promise.all(
-      prepared.map(([key, value]) =>
-        typeof value === 'string' ? db.kv.put(key, value) : db.kv.putJSON(key, value)
-      )
-    );
-    written += prepared.length;
-  }
+  // opt:installed 最后写，避免中途失败时站点被标记为“已安装但数据不全”
+  const ordered = entries
+    .filter(([k]) => k !== 'opt:installed')
+    .concat(entries.filter(([k]) => k === 'opt:installed'));
 
-  return { written, mode };
+  let written = 0;
+  try {
+    for (let i = 0; i < ordered.length; i += BATCH) {
+      const chunk = ordered.slice(i, i + BATCH);
+      for (const [key, value] of chunk) {
+        const prepared = await mergeUserSecrets(db, key, value);
+        // 导出时所有值都经过 JSON.parse，字符串也必须以 JSON 字符串写回，
+        // 否则 opt:title/theme 会变成裸文本，导致 getOptions 解析失败、全站 500。
+        await db.kv.putJSON(key, prepared);
+        written += 1;
+      }
+    }
+
+    // 先写入成功，再清理旧键；删除失败只会留下冗余键，不会破坏现有站点
+    if (mode === 'replace') {
+      const existing = (await db.kv.listKeys()).filter(isBackupKey);
+      for (const key of existing) {
+        if (!keySet.has(key)) await db.kv.delete(key);
+      }
+    }
+
+    return { written, mode };
+  } catch (err) {
+    for (const [key, raw] of snapshot) {
+      try {
+        if (raw === null || raw === undefined) await db.kv.delete(key);
+        else await db.kv.put(key, raw);
+      } catch {
+        /* 回滚尽力而为 */
+      }
+    }
+    throw err;
+  }
 }
 
 /** 备份文件名：5iblog-20261108-224500.json */

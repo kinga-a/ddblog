@@ -84,7 +84,8 @@ export default async function onRequest(context) {
 
     // ---- 组装全局上下文 ----
     const optionsRaw = await db.getOptions();
-    const themeRaw = optionsRaw['theme:5iblog'] || optionsRaw['theme:joe'] || {};
+    const themeRawRaw = optionsRaw['theme:5iblog'] || optionsRaw['theme:joe'] || {};
+    const themeRaw = themeRawRaw && typeof themeRawRaw === 'object' && !Array.isArray(themeRawRaw) ? themeRawRaw : {};
     const blog = { ...BLOG_DEFAULTS, ...themeRaw };
     // 旧默认 link.png 迁移到新 favicon；空值回退默认，避免标签页图标空白
     if (!blog.JFavicon || blog.JFavicon === '/usr/themes/5iblog/assets/img/link.png') {

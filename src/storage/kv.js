@@ -18,7 +18,23 @@ export class KV {
     const memoKey = `${type}:${key}`;
     const hit = this._memo.get(memoKey);
     if (hit) return hit;
-    const p = Promise.resolve().then(() => this.binding.get(key, { type }));
+    const p = Promise.resolve().then(async () => {
+      try {
+        return await this.binding.get(key, { type });
+      } catch (err) {
+        // 兼容坏数据：旧版恢复可能把 JSON 字符串写成裸文本。
+        // JSON 读取失败时回退文本再解析，解析仍失败返回 null，避免全站 500。
+        if (type === 'json') {
+          try {
+            const text = await this.binding.get(key, { type: 'text' });
+            return text == null ? null : JSON.parse(text);
+          } catch {
+            return null;
+          }
+        }
+        throw err;
+      }
+    });
     this._memo.set(memoKey, p);
     p.catch(() => {
       if (this._memo.get(memoKey) === p) this._memo.delete(memoKey);

@@ -2236,20 +2236,50 @@ async function backupPage(ctx) {
 
   <div class="card">
     <h3 class="card__title">从文件恢复</h3>
-    <form method="post" action="/admin/backup" enctype="multipart/form-data">
+    <form method="post" action="/admin/backup" enctype="multipart/form-data" data-backup-import>
       <input type="hidden" name="op" value="import">
       <div class="row">
         <div class="item"><label>备份文件（.json，≤ 900KB）</label><input type="file" name="file" accept=".json,application/json" required></div>
         <div class="item"><label>恢复方式</label><select name="mode">
           <option value="merge">合并：覆盖同名数据，保留其它内容</option>
-          <option value="replace">覆盖：先清空现有内容再恢复</option>
+          <option value="replace">覆盖：先写入新数据，成功后再清理旧内容</option>
         </select></div>
       </div>
       <div class="item"><label>备份密码（加密备份必填）</label><input type="password" name="password" autocomplete="off" placeholder="未加密备份可留空"></div>
       <div class="item"><label class="check-inline"><input type="checkbox" name="confirm" value="1" required> 我已知晓恢复会修改现有数据</label></div>
       <button class="btn primary" type="submit">开始恢复</button>
-      <p class="hint">超过 900KB 的备份请使用 WebDAV 恢复，边缘函数请求体上限为 1MB。</p>
+      <p class="hint">超过 900KB 的备份请使用 WebDAV 恢复，边缘函数请求体上限为 1MB。恢复失败会尽量回滚，不会先清空现有数据。</p>
     </form>
+    <script>
+      (function () {
+        var form = document.querySelector('form[data-backup-import]');
+        if (!form) return;
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var fileInput = form.querySelector('input[type="file"][name="file"]');
+          if (!fileInput || !fileInput.files || !fileInput.files.length) return;
+          var password = form.querySelector('input[name="password"]').value || '';
+          var mode = form.querySelector('select[name="mode"]').value || 'merge';
+          var confirm = form.querySelector('input[name="confirm"]').checked;
+          var button = form.querySelector('button[type="submit"]');
+          if (button) { button.classList.add('is-loading'); button.disabled = true; }
+          fileInput.files[0].text().then(function (text) {
+            return fetch('/admin/backup', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+              body: JSON.stringify({ op: 'import', data: text, password: password, mode: mode, confirm: confirm ? '1' : '0' }),
+            });
+          }).then(function (res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            window.location.href = res.url || '/admin/backup';
+          }).catch(function () {
+            if (button) { button.classList.remove('is-loading'); button.disabled = false; }
+            alert('恢复请求失败，请重试或查看 EdgeOne 函数日志');
+          });
+        });
+      })();
+    </script>
   </div>
 
   <div class="card">
@@ -2284,14 +2314,24 @@ async function backupPage(ctx) {
 
 async function backupAction(ctx) {
   const { db, url } = ctx;
-  const form = await ctx.request.formData();
-  const op = String(form.get('op') || '');
+  const contentType = String(ctx.request.headers.get('content-type') || '');
+  let form = null;
+  let json = null;
+  try {
+    if (contentType.includes('application/json')) json = await ctx.request.json();
+    else form = await ctx.request.formData();
+  } catch (e) {
+    console.error('backup request parse failed', e);
+    return redirect(url, '/admin/backup', { err: '请求解析失败，请重试' });
+  }
+  const op = String((json && json.op) || (form && form.get('op')) || '');
 
   const fail = (message) => redirect(url, '/admin/backup', { err: String(message).slice(0, 120) });
   const done = (message) => redirect(url, '/admin/backup', { ok: String(message).slice(0, 120) });
 
   // 带密码的导出走 POST，密码不进入 URL
   if (url.searchParams.get('export') === '1') {
+    if (!form) return fail('导出请求格式不正确');
     const backup = await exportBackup(db, {
       title: ctx.options.title,
       description: ctx.options.description,
@@ -2312,20 +2352,39 @@ async function backupAction(ctx) {
     const prev = await db.getOption('backup:webdav');
 
     if (op === 'import') {
-      const file = form.get('file');
-      if (!file || typeof file === 'string') return fail('请选择备份文件');
-      if (file.size > 900 * 1024) return fail('文件超过 900KB，请使用 WebDAV 恢复');
-      if (form.get('confirm') !== '1') return fail('请先勾选确认');
+      let raw = '';
+      let password = '';
+      let mode = 'merge';
+      let confirm = '';
+      if (json) {
+        raw = String(json.data || '');
+        password = String(json.password || '');
+        mode = json.mode === 'replace' ? 'replace' : 'merge';
+        confirm = json.confirm;
+      } else {
+        const file = form.get('file');
+        if (!file || typeof file === 'string') return fail('请选择备份文件');
+        if (file.size > 900 * 1024) return fail('文件超过 900KB，请使用 WebDAV 恢复');
+        raw = await file.text();
+        password = String(form.get('password') || '');
+        mode = form.get('mode') === 'replace' ? 'replace' : 'merge';
+        confirm = form.get('confirm');
+      }
+      if (raw.length > 900 * 1024) return fail('文件超过 900KB，请使用 WebDAV 恢复');
+      if (!(confirm === true || confirm === '1' || confirm === 'true')) return fail('请先勾选确认');
       let obj;
       try {
-        obj = JSON.parse(await file.text());
+        obj = JSON.parse(raw);
       } catch {
         return fail('备份文件不是合法 JSON');
       }
       if (isEncryptedBackup(obj)) {
-        obj = await decryptBackup(obj, form.get('password'));
+        try {
+          obj = await decryptBackup(obj, password);
+        } catch {
+          return fail('备份解密失败，请检查密码');
+        }
       }
-      const mode = form.get('mode') === 'replace' ? 'replace' : 'merge';
       const { written } = await importBackup(db, obj, { mode });
       return done(`已恢复 ${written} 项数据`);
     }
@@ -2387,6 +2446,7 @@ async function backupAction(ctx) {
 
     return redirect(url, '/admin/backup');
   } catch (e) {
+    console.error('backup action failed', e);
     return fail(e && e.message ? e.message : '操作失败');
   }
 }

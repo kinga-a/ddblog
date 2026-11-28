@@ -2,7 +2,7 @@
  * 密码与随机工具 —— PBKDF2-SHA256（Web Crypto）
  * 存储格式: pbkdf2$<iterations>$<salt_b64>$<hash_b64>
  */
-const ITERATIONS = 100000; // PBKDF2-SHA256 迭代次数；旧哈希在登录成功时自动升级（见 passwordNeedsUpgrade）
+const ITERATIONS = Math.max(10000, Number(globalThis.process?.env?.PASSWORD_ITERATIONS || 100000) || 100000); // EdgeOne Functions CPU 200ms，默认 100k；本地可用 PASSWORD_ITERATIONS=600000 提高强度
 
 export function randomHex(bytes = 16) {
   const arr = new Uint8Array(bytes);
