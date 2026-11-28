@@ -140,7 +140,7 @@ const TOOLS = [
         type: args.type === 'page' ? 'page' : 'post',
         page,
         pageSize,
-        allStatus: true,
+        allStatus: !args.status,
       };
       if (args.status) query.status = args.status;
       if (args.keyword) query.keywords = text(args.keyword);
@@ -294,6 +294,16 @@ const TOOLS = [
       const ok = await ctx.db.trashContent(cid, 'mcp');
       if (!ok) throw new Error('内容不存在');
       return { ok: true, cid, trash: true };
+    },
+  },
+
+  {
+    name: 'rebuild_index',
+    description: '重建文章索引，清理删除失败后残留的幽灵条目。',
+    inputSchema: { type: 'object', properties: {} },
+    async run(ctx) {
+      const count = await ctx.db.rebuildContentIndex();
+      return { ok: true, count };
     },
   },
 

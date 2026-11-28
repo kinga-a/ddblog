@@ -177,9 +177,12 @@ export async function importBackup(db, obj, { mode = 'merge' } = {}) {
 
   const keys = entries.map(([k]) => k);
   const keySet = new Set(keys);
-  // 记录将被覆盖键的原始文本，写入失败时尽力回滚，避免把站点写成半损坏状态
+  // replace 会清理旧键：把现有键也纳入快照，避免清理过程中 KV 报错后
+  // 旧数据被删了一半且无法回滚（EdgeOne KV 最终一致性/偶发错误）。
+  const existingKeys = mode === 'replace' ? (await db.kv.listKeys()).filter(isBackupKey) : [];
+  const snapshotKeys = new Set([...keys, ...existingKeys]);
   const snapshot = new Map();
-  for (const key of keys) {
+  for (const key of snapshotKeys) {
     try {
       snapshot.set(key, await db.kv.get(key, 'text'));
     } catch {

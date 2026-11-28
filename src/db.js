@@ -326,18 +326,65 @@ export class Database {
         console.error('[db] 删除附件 Blob 失败:', row.slug, e && e.message);
       }
     }
-    await this.kv.delete(`post:${cid}`);
-    await this.#dropIndexEntry('idx:posts', (e) => e.cid === cid);
-    // 删除关联评论
+    const key = `post:${cid}`;
+    try {
+      await this.kv.delete(key);
+    } catch (e) {
+      // EdgeOne KV 最终一致性（最长 60 秒）+ 偶发 system_error_111：
+      // 删除可能已生效但返回错误，也可能真的失败。立即回读不可靠，
+      // 不因此中断索引清理；最坏情况是“不在列表但仍可直链访问”，
+      // 可通过回收站恢复或 rebuild_index 修正。
+      console.error('[db] 删除正文返回错误，继续清理索引:', cid, e && e.message);
+    }
+    try {
+      await this.#dropIndexEntry('idx:posts', (e) => e.cid === cid);
+    } catch (e) {
+      // 索引清理失败重试一次；仍失败只记录，可用 rebuildContentIndex 修复
+      try {
+        await this.#dropIndexEntry('idx:posts', (e) => e.cid === cid);
+      } catch (e2) {
+        console.error('[db] 清理文章索引失败:', cid, e2 && e2.message);
+      }
+    }
+    // 删除关联评论；KV 报错不阻断索引清理
     const cidx = await this.#loadCmtIndex();
     const keep = [];
     for (const c of cidx) {
-      if (c.cid === cid) await this.kv.delete(`cmt:${c.coid}`);
-      else keep.push(c);
+      if (c.cid === cid) {
+        try {
+          await this.kv.delete(`cmt:${c.coid}`);
+        } catch (e) {
+          console.error('[db] 删除评论返回错误，继续清理索引:', c.coid, e && e.message);
+        }
+      } else {
+        keep.push(c);
+      }
     }
     await this.#putIndex('idx:cmts', keep);
     await this.#syncMetaCounts([], [], row.categories, row.tags);
     return true;
+  }
+
+  /**
+   * 从正文键重建文章索引，清理删除失败留下的幽灵条目。
+   * 用于 MCP rebuild_index / 后台修复，不依赖现有 idx:posts。
+   */
+  async rebuildContentIndex() {
+    await this.#bumpSnap();
+    const keys = (await this.kv.listKeys()).filter((k) => k.startsWith('post:'));
+    const entries = [];
+    for (const key of keys) {
+      let row = null;
+      try {
+        row = await this.kv.getJSON(key);
+      } catch {
+        row = null;
+      }
+      if (row && row.cid) entries.push(this.#indexEntry(row));
+    }
+    entries.sort((a, b) => b.created - a.created);
+    await this.#savePostIndex(entries);
+    return entries.length;
   }
 
   /* ---------- 回收站 ---------- */
