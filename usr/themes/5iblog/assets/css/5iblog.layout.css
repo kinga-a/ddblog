@@ -1111,6 +1111,24 @@ html body .blog_list .blog-item-enter { animation: blog-item-in .45s ease both; 
 }
 
 /* ================================================================
+ * 「查看更多」模式下的分页深链提示：/page/N/ 保留可访问，
+ * 但不再混排数字分页，只给一行「第 N 页 · 返回首页」。
+ * ================================================================ */
+html body .blog_index__page-hint {
+  margin: 0 0 14px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--classD);
+  color: var(--minor);
+  font-size: 13px;
+}
+html body .blog_index__page-hint a {
+  color: var(--theme);
+  margin-left: 4px;
+}
+html body .blog_index__page-hint a:hover { text-decoration: underline; }
+
+/* ================================================================
  * 文章页留白（2026-11-11）：相关推荐与上一篇/下一篇、评论区原来
  * 只有单边 15px 贴着排，整块补上下间距。
  * ================================================================ */

@@ -3,7 +3,7 @@
 > 运行在腾讯 EdgeOne Makers（Edge Functions + KV + Blob）上的博客系统，同一份代码也支持本地 Node + SQLite 部署。
 
 [![EdgeOne](https://img.shields.io/badge/EdgeOne-边缘函数%20%2B%20KV%20%2B%20Blob-0052d9)](https://edgeone.ai)
-![version](https://img.shields.io/badge/version-1.7.42-5b6ee1)
+![version](https://img.shields.io/badge/version-1.7.43-5b6ee1)
 ![node](https://img.shields.io/badge/node-%3E%3D22.5-339933)
 
 包含安装向导、后台管理、5iblog 主题、评论、天气、附件、备份恢复、TOTP、MCP 接口与索引维护。
@@ -41,7 +41,8 @@
 | `/archives/<slug>/` | 文章自定义路径 |
 | `/category/<slug>/`、`/tag/<slug>/`、`/author/<uid>/` | 分类 / 标签 / 作者归档 |
 | `/search?s=关键词`、`/search/<关键词>/` | 搜索 |
-| `/page/<slug>/` | 独立页面 |
+| `/<slug>/` | 独立页面（如 `/about/`、`/links/`） |
+| `/page/<n>/` | 首页第 n 页（分页） |
 | `/guestbook/` | 留言板 |
 | `/about/` | 关于页 |
 | `/feed/`、`/sitemap.xml`、`/robots.txt` | RSS / 站点地图 / 爬虫规则 |
@@ -369,7 +370,7 @@ curl -X POST https://你的域名/mcp \
 
 ## 版本与发布
 
-当前版本 **1.7.42**。
+当前版本 **1.7.43**。
 
 ```bash
 npm run release -- --note "本次改动"

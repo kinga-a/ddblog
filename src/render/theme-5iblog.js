@@ -1264,11 +1264,12 @@ export async function renderIndex(ctx) {
           </ul>
           ${filterHtml}
         </div>
+        ${!traditionalPaging && page > 1 ? `<div class="blog_index__page-hint">你正在查看第 ${page} 页 · <a href="/">返回首页</a></div>` : ''}
         <div class="blog_index__list" data-wow="off">
           <ul class="blog_list">${itemsHtml}</ul>
           <ul class="blog_list__loading" style="display:none"></ul>
         </div>
-        ${traditionalPaging || page > 1 ? pageNav(page, list.pages, '/') : ''}
+        ${traditionalPaging ? pageNav(page, list.pages, '/') : ''}
         <div class="blog_load" style="display:none">查看更多</div>
       </div>
     </div>
@@ -1283,8 +1284,11 @@ export async function renderIndex(ctx) {
     indexCss.unshift(a('assets/lib/swiper@5.4.5/swiper.min.css'));
     indexJs.unshift(a('assets/lib/swiper@5.4.5/swiper.min.js'));
   }
+  const canonical = page > 1 ? `${ctx.siteUrl}/page/${page}/` : `${ctx.siteUrl}/`;
+  const robots = page > 1 ? '<meta name="robots" content="noindex, follow">' : '';
   return await layout(ctx, {
     title: `${escapeHtml(ctx.options.title)} - ${escapeHtml(ctx.options.description || '')}`,
+    meta: `<link rel="canonical" href="${escapeHtml(canonical)}">${robots}`,
     css: indexCss,
     js: indexJs,
   });

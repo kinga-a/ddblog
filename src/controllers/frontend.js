@@ -141,6 +141,8 @@ async function handleFrontendInner(ctx) {
   let base = '/';
   if (pageMatch) {
     page = parseInt(pageMatch[1], 10);
+    // /page/1/ 与首页内容完全重复，规范化回 /（保留查询串）
+    if (page === 1) return Response.redirect(new URL(`/${url.search}`, url).href, 301);
   } else if (path !== '/' ) {
     // 其他路由往下走
     return await routeInner(ctx);
@@ -156,6 +158,8 @@ async function handleFrontendInner(ctx) {
   });
   const listWithStats = await db.enrichWithStats(list);
   Object.assign(ctx, { list: listWithStats, page, pageSize: ctx.options.pageSize || CONFIG.PAGE_SIZE });
+  // 超出总页数的分页直接 404，避免空列表页被访问/收录
+  if (page > (list.pages || 1)) return notFound(ctx);
   return html(await theme.renderIndex(ctx));
 }
 

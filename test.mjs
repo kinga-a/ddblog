@@ -1509,10 +1509,37 @@ await test('分页链接是路径式，且真能翻到第 2 页', async () => {
   await call('POST', '/admin/settings', { form: { 'j_Pagination_Mode': 'off' } });
   const res = await call('GET', '/page/2/');
   assert.equal(res.status, 200, `/page/2/ 应返回 200，实际 ${res.status}`);
+  const offHtml = await res.text();
+  assert.ok(offHtml.includes('blog_index__page-hint'), '查看更多模式的 /page/2/ 应显示第 2 页提示');
+  assert.ok(!offHtml.includes('blog_pagination'), '查看更多模式不应混排数字分页');
   assert.ok(
-    /class="active"[^>]*>\s*<a[^>]*>2</.test(await res.text()),
-    '/page/2/ 的分页应把 2 标为当前页'
+    /<link rel="canonical" href="https:\/\/blog\.example\.com\/page\/2\/">/.test(offHtml),
+    '分页页 canonical 应指向自身'
   );
+  assert.ok(offHtml.includes('<meta name="robots" content="noindex, follow">'), '分页页应 noindex,follow');
+
+  await call('POST', '/admin/settings', { form: { 'j_Pagination_Mode': 'on' } });
+  const tradRes = await call('GET', '/page/2/');
+  assert.equal(tradRes.status, 200, `传统分页 /page/2/ 应返回 200，实际 ${tradRes.status}`);
+  assert.ok(
+    /class="active"[^>]*>\s*<a[^>]*>2</.test(await tradRes.text()),
+    '传统分页 /page/2/ 应把 2 标为当前页'
+  );
+  await call('POST', '/admin/settings', { form: { 'j_Pagination_Mode': 'off' } });
+});
+
+await test('分页深链：/page/1/ 301 回首页，超出总页数 404', async () => {
+  const one = await call('GET', '/page/1/');
+  assert.equal(one.status, 301);
+  assert.ok(String(one.headers.get('Location')).endsWith('/'), '应重定向到首页');
+  const over = await call('GET', '/page/999999/');
+  assert.equal(over.status, 404);
+});
+
+await test('首页 canonical 指向站点根且不加 noindex', async () => {
+  const home = await (await call('GET', '/')).text();
+  assert.ok(/<link rel="canonical" href="https:\/\/blog\.example\.com\/">/.test(home), '首页 canonical 应指向根');
+  assert.ok(!home.includes('content="noindex, follow"'), '首页不应 noindex');
 });
 
 // 回归点：首页列表不是服务端直出——5iblog.index.js 的 initDom() 会先清空 .blog_list，
