@@ -1,205 +1,469 @@
 # 5iblog
 
-> 运行在腾讯 EdgeOne Pages 上的博客系统（Edge Functions + KV + Blob）
+> 运行在腾讯 EdgeOne Makers（Edge Functions + KV + Blob）上的博客系统，同一份代码也支持本地 Node + SQLite 部署。
 
 [![EdgeOne](https://img.shields.io/badge/EdgeOne-边缘函数%20%2B%20KV%20%2B%20Blob-0052d9)](https://edgeone.ai)
+![version](https://img.shields.io/badge/version-1.7.40-5b6ee1)
+![node](https://img.shields.io/badge/node-%3E%3D22.5-339933)
 
-包含安装向导、后台管理、主题渲染、评论、备份恢复、访问统计与 MCP 接口：
+包含安装向导、后台管理、5iblog 主题、评论、天气、附件、备份恢复、TOTP、MCP 接口与索引维护。
 
-- **零服务器**：全部逻辑运行在 EdgeOne 边缘函数（Edge Functions），无需 PHP / MySQL
-- **KV 存储**：文章、页面、分类、标签、评论、用户账号、配置全部存放在 EdgeOne KV 命名空间
-- **Blob 存储**：上传的图片等附件存放在 EdgeOne Blob（无 SDK 环境自动降级 KV）
-- **SQLite 本地部署**：同一份代码可选 SQLite 单文件存储，用 `npm start` 或 Docker 脱离平台运行
-- **首次访问安装**：浏览器打开网站即引导创建管理员账号（存入 KV）
-- **TOTP 两步验证**：RFC 6238 标准动态口令（Google Authenticator 等），后台扫码绑定
-- **5iblog 路由兼容**：`/archives/[cid]/`、`/category/[slug]/`、`/tag/[slug]/`、`/author/[uid]/`、`/search/[kw]/`、`/feed/`、`/action/[name]`
-- **文章自定义路径**：编辑文章标题右侧可填 `/archives/<自定义路径>/`，留空使用文章 ID；旧 `/archives/<文章ID>/` 继续可访问，RSS / sitemap / canonical 自动使用自定义路径
-- **5iblog 主题复刻**：复用 5iblog 主题原版 CSS/JS/表情包/字体图标静态资源，DOM 结构一致；灯箱、代码高亮、点赞、浏览量统计、Owo 表情、画图评论、暗黑模式全部可用
-- **插件系统**：JS 钩子机制对应 5iblog 插件接口，内置 2 个示例插件
+---
+
+## 亮点
+
+- **零服务器**：全部逻辑运行在 EdgeOne 边缘函数，不需要 PHP / MySQL
+- **双存储后端**：EdgeOne KV + Blob，或本地单个 SQLite 文件
+- **5iblog 主题复刻**：复用原主题 CSS/JS/表情/字体图标，灯箱、代码高亮、点赞、浏览量、Owo 表情、画图评论、暗色模式
+- **文章自定义路径**：`/archives/<slug>/`，同时保留 `/archives/<cid>/` 旧链接
+- **安装向导**：首次访问自动进入 `/install`，创建管理员
+- **安全**：PBKDF2 密码哈希、TOTP、会话版本吊销、登录/评论限流、评论蜜罐、CSP 报告
+- **MCP**：24 个工具，支持文章/分类/标签/评论/站点/媒体/回收站/索引修复
+- **备份恢复**：AES-256-GCM 加密 JSON、凭据脱敏、失败回滚、WebDAV
+- **维护入口**：后台一键重建文章索引，清理幽灵条目
+- **插件系统**：JS 钩子与 `/action/<name>` 自定义路由
 
 ## 命名与兼容
 
-- 品牌：**5iblog**
-- 主题目录：`usr/themes/5iblog`
-- CSS 类名：`.blog_*`；JS 全局：`window.Blog`（`5iblog` 以数字开头，不能直接作为 CSS 类名/JS 变量）
-- 配置键：`theme:5iblog`；API：`/5iblog/api`
-- 兼容旧实例：`theme:joe` 配置回退读取、`/joe/api` 路由别名、`/usr/themes/joe/*` 301 到新路径、旧备份格式识别、旧 `<joe-*>` 短代码标签别名
+- 品牌/主题目录：`5iblog`、`usr/themes/5iblog`
+- CSS 类名：`.blog_*`；JS 全局：`window.Blog`
+- 配置键：`theme:5iblog`；前台 API：`/5iblog/api`
+- 兼容旧实例：`theme:joe` 配置回退、`/joe/api` 别名、旧 `/usr/themes/joe/*` 重定向、旧备份格式、旧 `<joe-*>` 短代码
 
-## 目录结构
+---
 
-```
-5iblog/
-├── src/                     # 源码（构建打包为单文件边缘函数）
-│   ├── main.js              # 入口：路由分发
-│   ├── db.js                # 数据层：5iblog 7 表 → KV 文档
-│   ├── storage/kv.js        # EdgeOne KV 封装
-│   ├── storage/blob.js      # EdgeOne Blob 封装（含 KV 降级）
-│   ├── storage/sqlite.js    # SQLite 后端（KV 表 + Blob 表，本地部署用）
-│   ├── auth/password.js     # PBKDF2-SHA256 密码哈希
-│   ├── auth/session.js      # Cookie + KV 会话
-│   ├── auth/totp.js         # TOTP（RFC 6238）+ SVG 二维码生成
-│   ├── render/markdown.js   # HyperDown 兼容 Markdown 渲染器
-│   ├── render/theme-5iblog.js  # 5iblog 主题服务端渲染
-│   ├── controllers/         # 前台 / 后台 / 安装 / Blog API
-│   ├── plugins.js           # 插件系统
-│   └── plugins-builtin/     # 内置插件
-├── usr/themes/5iblog/assets/   # 5iblog 主题静态资源（原版复制）
-├── edge-functions/          # 构建产物（Edge Functions 入口，平台自动路由）
-├── server.mjs               # 本地 Node 服务器（SQLite + 静态资源 + 函数入口）
-├── Dockerfile               # 本地/容器镜像
-├── build.mjs                # esbuild 打包脚本
-└── edgeone.json             # 构建配置
-```
+## 路由与地址
 
-## 部署步骤（EdgeOne Pages）
-
-### 1. 创建项目
-
-1. 将本目录推送到 GitHub 仓库
-2. 登录 [EdgeOne Pages 控制台](https://console.tencentcloud.com/edgeone/pages)，**创建项目 → 导入 Git 仓库**
-3. 构建配置（`edgeone.json` 已写好，控制台确认即可）：
-   - 构建命令：`npm run build`
-   - 输出目录：`./public`（构建时只复制静态资源 `usr/` 到这里；`edge-functions/` 仍由平台按约定目录识别）
-
-### 2. 绑定 KV 存储（必须）
-
-1. 控制台进入 **存储 → KV**，开通并创建命名空间（如 `5iblog-blog`）
-2. 进入项目详情 → **KV 存储** → 绑定命名空间
-3. **运行时变量名填 `BLOG_KV`**（对应 `src/config.js` 中的 `KV_BINDING`，可自定义）
-4. 重新部署一次使绑定生效
-
-> 未绑定 KV 时访问会返回 500 并提示绑定方法。
-
-### 3. Blob 存储（可选，附件上传用）
-
-- 安装依赖已包含 `@edgeone/pages-blob`，首次上传附件时自动创建 `5iblog-uploads` 命名空间
-- 若运行环境不支持，自动降级为 KV 存储（文件 ≤ 25MB）
-- 免费版单账户 Blob 容量 1GB
-- ⚠️ 平台限制：Edge Functions 请求体上限 **1 MB**，故经函数上传的文件最大约 1 MB；
-  更大的附件需改为客户端直传 Blob（预签名 URL），此版本未实现
-
-### 3.1 已知平台限制
-
-- **CPU 时间 200ms**：本项目每次请求需多次 KV 读写并渲染完整 HTML。若频繁超时，
-  需为热点数据（如站点配置）增加边缘缓存
-- **请求体 1 MB**：见上
-
-### 4. 安装与使用
-
-1. 访问站点域名，自动跳转 `/install` 安装向导
-2. 填写站点名称、管理员用户名 / 邮箱 / 密码 → 完成安装（账号存入 KV）
-3. 访问 `/admin` 登录后台：
-   - **仪表盘**：统计与快捷入口
-   - **撰写文章 / 创建页面**：Markdown 编辑（标题、代码块、表格、`<!--more-->` 摘要、密码保护、自定义字段）
-   - **分类 / 标签**：管理（撰写时可按名自动创建标签）
-   - **评论管理**：通过 / 待审 / 删除
-   - **附件管理**：上传到 Blob，返回 `/upload/<文件名>` 引用地址
-   - **站点设置**：站点信息 + 5iblog 主题常用配置（Logo、侧栏、导航、备案号……）
-   - **安全设置**：修改密码、**TOTP 两步验证**（扫码绑定，登录需动态码）
-
-### 5. 开启 TOTP 两步验证
-
-1. 后台 → 安全设置 → 「开启两步验证」
-2. 用验证器 App 扫描二维码（或手输密钥）
-3. 输入 6 位动态码确认绑定
-4. 之后登录流程：密码 → 动态码 → 后台
-
-## 主题与插件适配说明
-
-| 5iblog 概念 | 5iblog 实现 |
+| 路径 | 说明 |
 |---|---|
-| MySQL 7 张表 | KV 文档 + 轻量索引（`src/db.js`） |
-| 路由表 `routingTable` | 固定默认路由（`src/controllers/frontend.js`），后续可配置化 |
-| 主题模板 `.php` | `src/render/theme-*.js` 服务端渲染；Blog 静态资源零改动复用 |
-| `Helper::addAction` | `pluginApi.registerAction('xx', handler)` → `/action/xx` |
-| 插件钩子 `5iblog_Plugin::factory` | `pluginApi.registerHook('name', fn)` |
-| `themeInit` / `fields` | 钩子 `themeInit`；自定义字段（thumb / abstract / keywords / description / mode）后台可编辑 |
-| Widget API（`$this->title()` 等） | 渲染函数内部等价实现 |
+| `/` | 首页（支持分页/筛选） |
+| `/archives/<cid>/` | 文章（兼容旧 ID 链接） |
+| `/archives/<slug>/` | 文章自定义路径 |
+| `/category/<slug>/`、`/tag/<slug>/`、`/author/<uid>/` | 分类 / 标签 / 作者归档 |
+| `/search?s=关键词`、`/search/<关键词>/` | 搜索 |
+| `/page/<slug>/` | 独立页面 |
+| `/guestbook/` | 留言板 |
+| `/about/` | 关于页 |
+| `/feed/`、`/sitemap.xml`、`/robots.txt` | RSS / 站点地图 / 爬虫规则 |
+| `/upload/<文件>` | 附件访问 |
+| `/comment/<cid>` | 评论提交 |
+| `/5iblog/api` | 前台 Blog API（`/joe/api` 为旧别名） |
+| `/admin` | 后台 |
+| `/install` | 安装向导（已安装后 403） |
+| `/admin/reset` | 管理员重置（需 `ADMIN_RESET_TOKEN`） |
+| `/mcp` | MCP（JSON-RPC over HTTP） |
+| `/action/<name>` | 插件自定义 action |
 
-**支持的钩子**：`themeInit`、`renderContent`（改写正文）、`commentSubmit`（拦截评论）、`commentPost`、`route`（自定义路由）、`response`（改写响应）。
+---
 
-**内置插件示例**：
-- `hello-world`：评论 hello 替换 + `/action/hello` 演示
-- `links-cache`：友链页（页面正文每行 `名称||URL||头像||描述||颜色`，自定义字段 `mode=links`；后三项可省略）
+## 快速开始（本地 SQLite）
 
-**自定义插件**：在 `src/plugins-builtin/` 新建 `my-plugin.js` 导出 `register(api)`，并在 `src/plugins.js` 的 `loadBuiltinPlugins` 中注册，重新构建部署。
-
-## 本地部署（SQLite）
-
-不依赖 EdgeOne KV / Blob，全部数据落在单个 SQLite 文件：
+要求 **Node.js >= 22.5**（使用实验性的 `node:sqlite`）。
 
 ```bash
 npm install
-npm start        # http://127.0.0.1:5173
+npm start
+# 打开 http://127.0.0.1:5173
 ```
 
-首次访问会进入 `/install` 创建管理员，之后数据写入 `data/blog.sqlite`。
+首次访问进入 `/install`，创建管理员后数据写入 `data/blog.sqlite`。
 
-| 环境变量 | 默认值 | 说明 |
-|---|---|---|
-| `PORT` | `5173` | 监听端口 |
-| `HOST` | `0.0.0.0` | 监听地址 |
-| `DB_PATH` | `data/blog.sqlite` | SQLite 文件路径（相对项目根或绝对路径） |
-| `MAX_BODY_BYTES` | `26214400`（25 MB） | 单个请求体上限 |
-| `MAX_UPLOAD_BYTES` | 本地 `20 MB` / 平台 `950 KB` | 单个附件上限 |
-| `COMMENT_RATE_LIMIT` | `5` | 同一访客窗口内最多评论条数（1–100） |
-| `COMMENT_RATE_WINDOW` | `600` | 评论限流窗口（秒，60–86400） |
-| `COMMENT_DUP_WINDOW` | `600` | 重复内容去重窗口（秒，60–86400） |
-| `ADMIN_ALLOW_IPS` | 空（不限制） | `/admin` 与 `/mcp` 的 IP 白名单，逗号分隔，支持 `1.2.3.4`、`1.2.3.*`、`*` |
-| `ADMIN_TRUST_PROXY` | `0` | 为 `1` 时信任 `X-Forwarded-For` / `CF-Connecting-IP`（EdgeOne 或反代部署） |
+常用命令：
 
-要求 **Node.js >= 22.5**（`node:sqlite` 目前为实验特性，`npm start` 已内置 `--experimental-sqlite`）。
+```bash
+npm start          # 默认 127.0.0.1:5173（HOST/PORT 可改）
+npm run start:prod # 0.0.0.0:8080
+npm run build      # 生成 edge-functions/ 与 public/
+npm test           # 全量测试（含 Playwright E2E）
+npm run test:sqlite
+npm run build:theme
+npm run release    # 版本化打包，输出到 ../releases
+```
 
-Docker 部署：
+Docker：
 
 ```bash
 docker compose up -d --build
-# 站点 http://localhost:8080，数据持久化到 ./data/blog.sqlite
+# http://localhost:8080，数据持久化到 ./data/blog.sqlite
 ```
 
-实现说明：`src/storage/sqlite.js` 用 `kv` 表承载原有全部 KV 键，用 `blobs` 表承载附件二进制；`src/db.js`、控制器与主题渲染均未改动。因此同一份代码仍可按上面的步骤部署到 EdgeOne（使用平台 KV + Blob），本地则通过 `server.mjs` 注入 SQLite 存储。
+### 本地环境变量
 
-备份：停止服务后直接复制 `data/blog.sqlite`（退出时会自动合并 WAL），或使用后台的 JSON 备份/恢复功能。
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `PORT` | `5173` | 监听端口 |
+| `HOST` | `0.0.0.0` | 监听地址 |
+| `DB_PATH` | `data/blog.sqlite` | SQLite 路径（相对项目根或绝对路径） |
+| `MAX_BODY_BYTES` | `26214400`（25 MB） | 单请求体上限 |
+| `MAX_UPLOAD_BYTES` | 本地 20 MB / 平台 950 KB | 单附件上限 |
+| `COMMENT_RATE_LIMIT` | `5` | 评论频率上限（1–100） |
+| `COMMENT_RATE_WINDOW` | `600` | 评论限流窗口（秒） |
+| `COMMENT_DUP_WINDOW` | `600` | 重复评论去重窗口（秒） |
+| `ADMIN_ALLOW_IPS` | 空 | `/admin`、`/mcp` IP 白名单，逗号分隔，支持 `1.2.3.*` |
+| `ADMIN_TRUST_PROXY` | `0` | 为 `1` 时信任 `X-Forwarded-For` / `CF-Connecting-IP` |
+| `PASSWORD_ITERATIONS` | `100000` | PBKDF2 迭代次数（本地可调；Edge 固定 100k） |
+| `ADMIN_RESET_TOKEN` | 空 | 非空时启用 `/admin/reset` |
+| `INSTALL_TOKEN` | 空 | 非空时安装接口要求 `x-install-token` |
 
-## 安全加固
+> frp TCP 模式下所有访客 IP 都是 `127.0.0.1`，开启 `ADMIN_ALLOW_IPS` 前必须改用反代或 PROXY protocol。
 
-`src/security.js` 提供评论防护与安全响应头，EdgeOne 与本地 SQLite 两条路径都生效：
+---
 
-- **评论蜜罐**：两个评论表单含视觉隐藏的 `hp_site` 字段；命中后不写库，返回与待审一致的静默提示。
-- **内容去重**：同一文章 + 邮箱 + 正文在窗口内重复提交不重复写库。
-- **频率限制**：按 `文章 + IP + 邮箱 + UA` 哈希计数，默认 5 条 / 10 分钟；管理员与文章作者豁免。
-- **拦截事件**：后台「安全设置 → 评论防护」可查看最近 10 条并清空（KV 键 `sec:events`，最多 100 条）。
-- **安全响应头**：所有响应带 `nosniff` 与 `Referrer-Policy`；HTML 额外带 `X-Frame-Options`、`Permissions-Policy` 与 `CSP-Report-Only`。`server.mjs` 与 `edgeone.json` 同步覆盖静态资源。
-- **可选后台白名单**：`ADMIN_ALLOW_IPS` 默认关闭。**frp TCP 模式下真实 IP 都是 127.0.0.1，开启前必须先改用反代或 PROXY protocol，否则会锁死后台**；EdgeOne 线上需同时设置 `ADMIN_TRUST_PROXY=1`。
+## 部署到 EdgeOne Makers
 
-## 本地开发
+### 1. 推送与创建项目
+
+1. 把源码推到 GitHub
+2. EdgeOne Pages 控制台 → 创建项目 → 导入 Git 仓库
+3. 构建配置（`edgeone.json` 已配置）：
+   - 构建命令：`npm run build`
+   - 输出目录：`./public`
+   - 边缘函数目录：`edge-functions/`
+
+### 2. 绑定 KV（必须）
+
+- 控制台「存储 → KV」开通并创建命名空间
+- 项目设置 → KV 存储 → 绑定
+- **运行时变量名必须是 `BLOG_KV`**（见 `src/config.js`）
+- 重新部署使绑定生效
+
+未绑定 KV 时页面会返回 500 并提示。
+
+### 3. Blob（可选，附件上传）
+
+- 依赖已包含 `@edgeone/pages-blob`
+- 首次上传自动创建 `5iblog-uploads`
+- 不支持 Blob 时降级 KV（单文件 ≤ 25 MB）
+- Edge Functions 请求体上限 **1 MB**，经函数上传的附件实际约 ≤ 950 KB
+
+### 4. 安装
+
+1. 访问域名 → `/install`
+2. 填写站点名称、管理员用户名/邮箱/密码
+3. 完成后访问 `/admin` 登录
+
+### 5. EdgeOne 环境变量
+
+| 变量 | 说明 |
+|---|---|
+| `ADMIN_RESET_TOKEN` | 启用 `/admin/reset` 管理员重置入口；未设置时返回 404 |
+| `INSTALL_TOKEN` | 可选，限制公网首次安装（请求头 `x-install-token`） |
+| `ADMIN_TRUST_PROXY` | 为 `1` 时信任代理 IP 头；需确认边缘会覆写这些头 |
+| `ADMIN_ALLOW_IPS` | 可选后台/MCP IP 白名单 |
+| `LOG_SINK_URL` / `LOG_SINK_TOKEN` | 可选日志中转（见 `docs/edgeone-logging.md`） |
+
+> EdgeOne Functions CPU 为 200ms。密码哈希默认已降到 **100k** 次 PBKDF2，适配边缘限制；本地可设 `PASSWORD_ITERATIONS=600000` 提高强度。
+
+---
+
+## 后台功能
+
+进入 `/admin`：
+
+| 页面 | 功能 |
+|---|---|
+| 仪表盘 | 内容统计、快捷入口、MCP 状态 |
+| 文章/页面 | Markdown、摘要、密码、自定义路径、分类/标签、置顶、隐藏 |
+| 分类/标签 | 增删改、文章计数 |
+| 评论 | 通过 / 待审 / 垃圾 / 删除；留言板模式 |
+| 附件 | Blob 上传、删除（回收站） |
+| 备份恢复 | 加密导出、JSON 导入、WebDAV、**维护 → 重建文章索引** |
+| 安全设置 | 改密、TOTP、MCP 令牌、评论防护、安全事件 |
+| 站点设置 | 站点信息 + 主题配置（Logo、侧栏、首页模块、天气、阅读进度条等） |
+
+### 一键重建文章索引
+
+后台 → **备份恢复 → 维护 → 重建文章索引**：
+
+- 二次确认 + 提交 loading
+- 扫描所有 `post:*` 正文键，重建 `idx:posts`
+- 清理“正文已删除但索引仍存在”的幽灵文章
+- 不删除正文；评论索引与分类计数不在范围内
+- 也可通过 MCP `rebuild_index` 调用
+
+### 主题配置
+
+后台「站点设置」分卡片管理：
+
+- **站点基础**：标题、描述、关键词、每页数量、Logo、Favicon
+- **侧边栏**：博主昵称/链接/头像/壁纸/头像悬停图/格言、导航、侧栏模块
+- **首页**：首屏文案、统计、轮播、推荐/热门模块
+- **其他**：传统分页、**阅读进度条**、评论开关、评论默认状态
+- **天气**：自动（访客 IP）/ 手动城市或地区码、接口 URL、天数（默认 5 天）
+- **页脚**：备案号、版权、自定义内容
+
+留空的 URL 会回退到主题默认值；例如头像留空使用 weavatar，Logo 留空使用内置 `logo.gif`。
+
+---
+
+## MCP 接口
+
+MCP 用于把站点内容暴露给 AI 客户端（Claude Desktop、Cursor 等）。
+
+### 开启与连接
+
+1. 后台 → 安全设置 → MCP 服务 → 新增令牌
+2. 复制令牌（只显示一次；KV 中保存 SHA-256 哈希）
+3. Endpoint：`https://你的域名/mcp`
+4. 请求头：`Authorization: Bearer <TOKEN>` 或 `X-MCP-Token: <TOKEN>`
+5. 协议：JSON-RPC 2.0，`initialize` / `tools/list` / `tools/call`
+
+示例：
 
 ```bash
-npm install
-npm run build        # 生成 edge-functions/[[default]].js 与 functions/[[path]].js
-npm run test:sqlite  # SQLite 存储层测试
-npm test             # 全量测试（需要 playwright）
+curl -X POST https://你的域名/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer <TOKEN>' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-KV / Blob 需在真实 EdgeOne 环境绑定后使用，本地可参照 [EdgeOne CLI](https://pages.edgeone.ai/zh/document/edgeone-cli) 调试；纯本地运行用上面的 SQLite 方式即可。
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_post","arguments":{"title":"标题","text":"正文","status":"publish"}}}
+```
 
-## 侧栏天气
+### 工具（24 个）
 
-后台「站点设置 → 5iblog 主题设置」可开启天气板块，显示在侧栏「人生倒计时」上方。默认使用 UApiPro 免费中文接口，支持自定义接口 URL、`{city}` / `{adcode}` 占位符与可选 Bearer Key；服务端缓存 10 分钟，接口失败自动隐藏。详见 `docs/weather-block.md`。
+| 分类 | 工具 |
+|---|---|
+| 内容 | `list_posts` `get_post` `create_post` `update_post` `delete_post` `rebuild_index` |
+| 分类 | `list_categories` `create_category` `update_category` `delete_category` |
+| 标签 | `list_tags` `create_tag` `update_tag` `delete_tag` |
+| 评论 | `list_comments` `set_comment_status` `delete_comment` |
+| 站点 | `get_site_info` `update_site_info` |
+| 媒体 | `list_media` `delete_media` |
+| 回收站 | `list_trash` `restore_trash` `empty_trash` |
 
-## 日志
+说明：
 
-- 默认每个请求输出一行 JSON 到 `console`（`LOG_LEVEL=info`；`error` 只输出异常，`off` 关闭）。
-- Makers「日志分析」当前不收集 Edge Functions。仓库内置 `cloud-functions/log-ingest.js` 中转：配置 `LOG_SINK_URL` 与 `LOG_SINK_TOKEN`（两侧一致）后，可在控制台「日志分析 → 来源：Cloud Functions」按 `requestId` / `status` / `path` 检索。
-- 未配置时完全不转发；转发失败静默，不阻塞请求。详见 `docs/edgeone-logging.md`。
+- `delete_*` **移入回收站**，可恢复；`empty_trash` 才是永久删除
+- `delete_post` 删除正文、关联评论并更新索引；EdgeOne KV 报错时会继续清理索引
+- 令牌是管理员级权限，可创建/删除内容，请勿泄露；可随时在后台停用/重建
+
+---
+
+## 插件与钩子
+
+在 `src/plugins-builtin/<name>.js` 导出 `register(api)`，并在 `src/plugins.js` 的 `loadBuiltinPlugins` 注册：
+
+- `api.registerHook('themeInit', fn)`
+- `api.registerHook('renderContent', fn)`
+- `api.registerHook('commentSubmit', fn)`
+- `api.registerHook('commentPost', fn)`
+- `api.registerHook('route', fn)`
+- `api.registerHook('response', fn)`
+- `api.registerAction('name', handler)` → `/action/name`
+
+内置示例：
+
+- `hello-world`：评论 hello 替换 + `/action/hello`
+- `links-cache`：友链页（正文每行 `名称||URL||头像||描述||颜色`，页面字段 `mode=links`）
+
+## 数据模型（KV 键）
+
+| 前缀 | 内容 |
+|---|---|
+| `opt:` | 站点配置、主题配置、MCP、安全配置 |
+| `post:` | 文章 / 页面 / 附件元数据 |
+| `meta:` | 分类 / 标签 |
+| `cmt:` | 评论 |
+| `idx:` | 文章、评论索引 |
+| `user:` / `usern:` / `userm:` | 用户、用户名索引、邮箱索引 |
+| `sess:` | 会话 |
+| `trash:` | 回收站快照 |
+| `stat:` | 浏览/点赞统计 |
+| `seq:` | 本地 SQLite ID 序列 |
+| `file:meta:` | 附件元数据 |
+
+附件二进制在 Blob（本地为 `blobs` 表），不写入上述 KV 键。
+
+---
+
+## 备份与恢复
+
+### 导出
+
+- 后台 → 备份恢复 → 填写密码 → 导出
+- 有密码：AES-256-GCM 加密 JSON；无密码：明文 JSON
+- 包含：文章、页面、分类、标签、评论、索引、站点配置、用户
+- **不包含**：附件二进制、会话、密码哈希、2FA 密钥、WebDAV 密码
+
+### 恢复
+
+- 支持上传 JSON（≤ 900 KB）或 WebDAV
+- 前端读取文件后以 **JSON body** 提交，绕开 Edge 的 multipart 解析限制
+- `merge`：覆盖同名数据，保留其它内容
+- `replace`：先写入新数据，成功后再清理旧键；失败会尽量回滚
+- 字符串值统一按 JSON 写回，避免 `opt:title/theme` 变成裸文本导致全站 500
+
+### 换机后登录
+
+备份已剔除密码哈希与 2FA：
+
+- **本地**：`node --experimental-sqlite scripts/reset-password.mjs --user admin`（支持 `--create`、`--list`）
+- **Edge**：设置 `ADMIN_RESET_TOKEN` 后访问 `/admin/reset`，输入令牌、用户名、新密码
+- 重置会关闭 2FA、递增会话版本并注销旧会话
+
+恢复演练：`node --experimental-sqlite tools/backup-restore-drill.mjs`，报告见 `docs/security/backup-restore-drill.md`。
+
+---
+
+## 安全
+
+- **密码**：PBKDF2-SHA256；默认 100k（适配 Edge 200ms CPU）；登录时自动升级旧哈希
+- **TOTP**：RFC 6238，绑定/登录动态码，失败次数限制与旧码重放保护
+- **会话**：`sessionVersion`，改密/启停 2FA 自动吊销旧会话；Cookie HttpOnly+Secure+SameSite
+- **登录限流**：IP+用户名 5 次锁定，用户名维度 50 次阈值；默认不信任客户端代理头
+- **评论防护**：蜜罐、去重、频率限制、安全事件记录
+- **输出编码**：分类名、页面 slug、归档标题、MCP/API 数据与主题前端统一转义
+- **上传**：附件走 Blob/独立 `/upload/`，响应带 `nosniff`；建议额外加魔数校验
+- **响应头**：`nosniff`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy`、`CSP-Report-Only`
+- **后台/MCP**：支持 IP 白名单；MCP 令牌哈希存储
+
+> CSP 目前是 Report-Only；强制模式需要先清理模板内联脚本。
+
+---
+
+## EdgeOne 限制与适配
+
+| 限制 | 值 | 项目适配 |
+|---|---|---|
+| 代码包 | 5 MB | 构建产物约 420 KB |
+| 请求体 | 1 MB | 备份上传限制 900 KB；恢复改 JSON body |
+| CPU | 200 ms | 密码迭代默认 100k；避免单请求重计算 |
+| KV | 1 GB / 单值 25 MB / 最终一致最长 60s | 删除/恢复避免依赖立即回读；失败可重建索引 |
+| Blob | 1 GB / 单值 25 MB | 附件上传 |
+
+**最终一致性**意味着写入/删除后短时间可能读到旧值。项目已尽量避免“写完立即断言”的流程；后台维护页提供索引重建兜底。
+
+---
+
+## 目录结构
+
+```text
+5iblog/
+├── src/
+│   ├── main.js                 # 路由入口
+│   ├── db.js                   # KV 文档数据层、索引、回收站
+│   ├── mcp.js                  # MCP JSON-RPC 与 24 个工具
+│   ├── backup.js               # 导出/导入/脱敏/回滚
+│   ├── backup-crypto.js        # AES-256-GCM
+│   ├── security.js             # 限流、IP 解析、安全头、SSRF 校验
+│   ├── auth/                   # 密码、会话、TOTP、重置
+│   ├── storage/                # KV / Blob / SQLite
+│   ├── render/                 # Markdown + 5iblog 主题
+│   ├── controllers/            # 前台/后台/安装/API/重置
+│   └── plugins-builtin/
+├── usr/themes/5iblog/assets/   # 主题静态资源
+├── scripts/                    # reset-password、package-release
+├── tools/                      # 构建、Edge 检查、恢复演练
+├── docs/                       # 部署、天气、日志、安全报告
+├── edge-functions/             # 构建产物
+├── public/                     # 静态输出（构建生成）
+├── server.mjs                  # 本地 Node/SQLite 服务
+├── build.mjs                   # esbuild
+├── edgeone.json
+└── Dockerfile / docker-compose.yml
+```
+
+---
+
+## 版本与发布
+
+当前版本 **1.7.40**。
+
+```bash
+npm run release -- --note "本次改动"
+```
+
+- 自动执行 `build:theme` + `build`
+- 输出到 `../releases/ddblog-main-v<版本>-<时间>.zip`
+- 追加 `releases.json`、`SHA256SUMS.txt`、`RELEASES.md`
+- 同版本重复打包会标记为“重新打包”，不覆盖历史
+- 排除 `node_modules/`、`data/`
+
+---
+
+## 测试
+
+```bash
+npm test
+npm run test:sqlite
+node tools/edge-runtime-check.mjs
+node tools/edge-install-check.mjs
+node --experimental-sqlite tools/backup-restore-drill.mjs
+```
+
+覆盖：路由、后台、主题、评论、安全、MCP、备份恢复、SQLite、Edge 运行时/安装、E2E。
+
+---
+
+## 日志与观测
+
+- 每个请求输出一行 JSON（`LOG_LEVEL=info`；`error` 只输出异常；`off` 关闭）
+- Makers 日志分析不收集 Edge Functions；可用 `cloud-functions/log-ingest.js` 中转
+- 配置 `LOG_SINK_URL` 与 `LOG_SINK_TOKEN`（两侧一致）后，在控制台「日志分析 → Cloud Functions」按 `requestId` / `status` / `path` 检索
+- 未配置时不转发；转发失败静默，不阻塞请求
+- 详见 `docs/edgeone-logging.md`
+
+## 部署检查清单
+
+- [ ] KV 命名空间已创建并绑定为 `BLOG_KV`
+- [ ] 构建命令 `npm run build`、输出目录 `./public`、函数目录 `edge-functions/`
+- [ ] 需要时绑定 Blob（`5iblog-uploads`）
+- [ ] 站点使用 HTTPS，后台/MCP 不裸 HTTP 暴露
+- [ ] 设置强随机 `ADMIN_RESET_TOKEN`（不需要时移除）
+- [ ] 确认 EdgeOne 是否注入可信 `x-real-ip`，再决定 `ADMIN_TRUST_PROXY`
+- [ ] 备份恢复演练通过；换机恢复后能重置管理员
+- [ ] 部署后访问 `/install`、`/admin`、`/mcp` 做一次冒烟检查
+
+---
+
+## 常见问题
+
+**1. `POST /install` 500**
+
+EdgeOne CPU 200ms 下，PBKDF2 600k 可能超时。当前默认 100k；本地可调 `PASSWORD_ITERATIONS`。旧哈希需要重置密码。
+
+**2. 恢复备份后 500 / 全站 500**
+
+旧版把 JSON 字符串写成裸文本，`opt:title/theme` 解析失败。1.7.36+ 已修复；请使用新版本并通过 JSON 上传恢复。若数据已损坏，重新导入或清理 `opt:installed` 重装。
+
+**3. 列表有文章但点开 404（幽灵文章）**
+
+正文已删、索引残留。后台「备份恢复 → 维护 → 重建文章索引」或 MCP `rebuild_index`。
+
+**4. `KvStore Delete failed: system_error_111`**
+
+EdgeOne KV 偶发错误/最终一致性。1.7.37+ 会继续清理索引；若状态仍不一致，用 `rebuild_index` 修复或稍后重试。
+
+**5. Logo 不显示**
+
+旧版 Logo 为空时输出空 `data-src`。1.7.34+ 自动回退 `logo.gif`；也可在站点设置填 Logo URL。
+
+**6. 头像不是 weavatar**
+
+数据库保存了 `JAside_Author_Avatar`（如 `tx.gif`）会覆盖默认。清空该设置才使用 weavatar。
+
+**7. 上传大文件失败**
+
+Edge Functions 请求体 1 MB；经函数上传约 ≤ 950 KB。更大文件需客户端直传 Blob。
+
+**8. 后台被锁**
+
+`ADMIN_ALLOW_IPS` 与 frp/NAT 下 IP 全是 127.0.0.1 时会锁死；改用反代/ PROXY protocol 或先关闭白名单。
+
+---
 
 ## 已知差异
 
-- 评论邮件通知（SMTP）暂未实现（5iblog 主题的邮件订阅功能依赖 PHPMailer，可结合 EdgeOne + 邮件 API 以插件形式补充）
+- 评论邮件通知（SMTP）未实现
 - Pingback / XML-RPC 未移植
-- 主题配置项为 5iblog 常用子集（约 30 项），其余可用「页脚自定义内容」或修改 `BLOG_DEFAULTS` 实现
-- 5iblog 的百度收录检测默认返回未收录占位（第三方接口）
+- 主题配置为 5iblog 常用子集，其余可改 `BLOG_DEFAULTS` 或页脚自定义
+- 百度收录检测默认返回未收录占位（第三方接口）
+- CSP 仍为 Report-Only
+- 后台一键修复目前只重建文章索引，不含评论索引/分类计数
 
 ## 致谢
 
-- 感谢 EdgeOne Pages 提供的边缘运行环境与存储能力。
+- 腾讯 EdgeOne Pages 提供的边缘运行环境与存储能力
+- 5iblog 原主题的视觉与交互设计

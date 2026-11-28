@@ -2361,6 +2361,16 @@ async function backupPage(ctx) {
   </div>
 
   <div class="card">
+    <h3 class="card__title">维护</h3>
+    <p class="card__intro">重建文章索引，清理删除/恢复中断后留下的幽灵条目；只重建 idx:posts，不会删除正文。</p>
+    <form method="post" action="/admin/backup" data-confirm="将扫描所有正文并重建文章索引，确定继续？">
+      <input type="hidden" name="op" value="rebuild-index">
+      <button class="btn" type="submit">重建文章索引</button>
+    </form>
+    <p class="hint">文章较多时可能需要几秒，请勿重复提交。评论索引和分类计数不在本次重建范围内。</p>
+  </div>
+
+  <div class="card">
     <h3 class="card__title">WebDAV 备份</h3>
     <p class="card__intro">支持 Nextcloud、坚果云、群晖、Alist 等 WebDAV 服务，备份以 JSON 文件存放在指定目录，可选用备份密码加密。</p>
     <form method="post" action="/admin/backup">
@@ -2465,6 +2475,11 @@ async function backupAction(ctx) {
       }
       const { written } = await importBackup(db, obj, { mode });
       return done(`已恢复 ${written} 项数据`);
+    }
+
+    if (op === 'rebuild-index') {
+      const count = await db.rebuildContentIndex();
+      return done(`文章索引已重建，共 ${count} 条`);
     }
 
     if (op === 'webdav-save') {
