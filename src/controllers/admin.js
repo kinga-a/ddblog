@@ -1336,6 +1336,7 @@ async function deletePost(ctx) {
   if (cid) {
     const row = await db.getContent(cid);
     if (row && row.type === 'attachment') back = '/admin/uploads';
+    else if (row && row.type === 'page') back = '/admin/pages';
     await db.trashContent(cid, 'admin');
   }
   return redirect(url, back, { msg: 'ok' });

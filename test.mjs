@@ -1256,6 +1256,21 @@ await test('回收站：后台删除进入回收站，可恢复也可清空', as
   assert.equal(keys.length, 0, '回收站应为空');
 });
 
+await test('页面删除后回到页面管理', async () => {
+  await call('POST', '/admin/post', {
+    form: { type: 'page', title: '待删页面', slug: 'delete-page-test', text: '正文', status: 'publish' },
+  });
+  const idx = JSON.parse(globalThis.BLOG_KV.map.get('idx:posts'));
+  const target = idx.find((e) => e.type === 'page' && e.title === '待删页面');
+  assert.ok(target, '应创建出待删页面');
+
+  const del = await call('POST', '/admin/delete', { form: { cid: target.cid } });
+  assert.equal(del.status, 302);
+  assert.ok(String(del.headers.get('location')).includes('/admin/pages'), '删除页面后应回到页面管理');
+
+  await call('POST', '/admin/trash', { form: { op: 'empty' } });
+});
+
 // ---- TOTP ----
 
 await test('TOTP：获取绑定二维码页面', async () => {

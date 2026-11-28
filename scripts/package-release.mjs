@@ -6,7 +6,10 @@
  *   node scripts/package-release.mjs
  *   node scripts/package-release.mjs --note "本次改动说明"
  *   node scripts/package-release.mjs --no-build          # 跳过构建（使用现有产物）
+ *   node scripts/package-release.mjs --no-test           # 跳过本地验收（不推荐）
  *   node scripts/package-release.mjs --version 1.7.21   # 仅覆盖文件名版本，不修改源码
+ *
+ * 默认流程：构建 → 本地 SQLite 验收 → 全量测试 → 打包。任一验收失败立即中止，不产出 zip。
  *
  * 输出目录：默认 ../releases（可用 RELEASES_DIR 覆盖），包含：
  *   ddblog-main-v<version>-<YYYYMMDD-HHmmss>.zip
@@ -51,6 +54,14 @@ if (!has('no-build')) {
   console.log('▶ 构建主题压缩产物与边缘函数…');
   execFileSync('npm', ['run', 'build:theme'], { cwd: projectDir, stdio: 'inherit' });
   execFileSync('npm', ['run', 'build'], { cwd: projectDir, stdio: 'inherit' });
+}
+
+if (!has('no-test')) {
+  console.log('▶ 本地验收：SQLite 数据层…');
+  execFileSync('npm', ['run', 'test:sqlite'], { cwd: projectDir, stdio: 'inherit' });
+  console.log('▶ 本地验收：全量测试…');
+  execFileSync('npm', ['test'], { cwd: projectDir, stdio: 'inherit' });
+  console.log('✓ 本地验收全部通过');
 }
 
 mkdirSync(releasesDir, { recursive: true });
