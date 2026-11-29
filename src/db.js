@@ -193,7 +193,7 @@ export class Database {
 
   /** 覆写索引中的一条记录（未命中则忽略），可选按 sortFn 重新排序 */
   async #replaceIndexEntry(key, match, entry, sortFn) {
-    const idx = (await this.kv.getJSON(key)) || [];
+    const idx = await this.#loadCachedIndex(key);
     const i = idx.findIndex(match);
     if (i < 0) return;
     idx[i] = typeof entry === 'function' ? entry(idx[i]) : entry;
@@ -203,7 +203,7 @@ export class Database {
 
   /** 从索引中移除一条记录（未命中则忽略） */
   async #dropIndexEntry(key, match) {
-    const idx = (await this.kv.getJSON(key)) || [];
+    const idx = await this.#loadCachedIndex(key);
     const i = idx.findIndex(match);
     if (i < 0) return;
     idx.splice(i, 1);

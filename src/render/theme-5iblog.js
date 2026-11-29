@@ -1452,7 +1452,7 @@ export async function commentsBlock(ctx, post) {
   const all = await db.listComments(post.cid);
   const commentListHtml = renderCommentList(all, post, avatarSource, assetsBase);
   return `<div class="blog_comment">
-  <h3 class="blog_comment__title">评论 (${post.commentsNum || 0})</h3>
+  <h3 class="blog_comment__title">评论 (${all.length})</h3>
   <div id="respond" class="blog_comment__respond">
     <div class="blog_comment__respond-type">
       <button class="item" data-type="draw">画图模式</button>

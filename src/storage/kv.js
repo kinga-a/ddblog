@@ -5,6 +5,13 @@
  */
 import { CONFIG } from '../config.js';
 
+/**
+ * EdgeOne KV 的 delete 在部分部署上会稳定返回 system_error_111（线上已复现：
+ * 退出登录 500、回收站恢复/彻底删除失败）。删除失败时改写成这条墓碑记录，
+ * 读路径把墓碑当作「不存在」，语义与真正删除一致。
+ */
+const TOMBSTONE = '{"__deleted":1}';
+
 export class KV {
   constructor(binding) {
     this.binding = binding;
@@ -20,14 +27,19 @@ export class KV {
     if (hit) return hit;
     const p = Promise.resolve().then(async () => {
       try {
-        return await this.binding.get(key, { type });
+        const value = await this.binding.get(key, { type });
+        // 墓碑记录视为不存在
+        if (type === 'json') return value && value.__deleted ? null : value;
+        return value === TOMBSTONE ? null : value;
       } catch (err) {
         // 兼容坏数据：旧版恢复可能把 JSON 字符串写成裸文本。
         // JSON 读取失败时回退文本再解析，解析仍失败返回 null，避免全站 500。
         if (type === 'json') {
           try {
             const text = await this.binding.get(key, { type: 'text' });
-            return text == null ? null : JSON.parse(text);
+            if (text == null || text === TOMBSTONE) return null;
+            const parsed = JSON.parse(text);
+            return parsed && parsed.__deleted ? null : parsed;
           } catch {
             return null;
           }
@@ -56,9 +68,17 @@ export class KV {
     this._memo.set(`text:${key}`, Promise.resolve(text));
   }
   async delete(key) {
-    await this.binding.delete(key);
-    this._memo.delete(`text:${key}`);
-    this._memo.delete(`json:${key}`);
+    let removed = false;
+    try {
+      await this.binding.delete(key);
+      removed = true;
+    } catch {
+      // EdgeOne KV delete 失败（system_error_111）时退化为墓碑写入
+    }
+    if (!removed) await this.binding.put(key, TOMBSTONE);
+    // 同请求内后续读取直接得到「不存在」，避免 KV 传播延迟读到旧值
+    this._memo.set(`text:${key}`, Promise.resolve(null));
+    this._memo.set(`json:${key}`, Promise.resolve(null));
   }
 
   /** 批量获取多个 key（并行） */

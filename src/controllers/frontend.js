@@ -410,9 +410,10 @@ async function checkPwdLocked(db, key) {
   const rec = await db.kv.getJSON(key);
   if (!rec) return { locked: false };
   if (rec.until && rec.until > Date.now()) return { locked: true, until: rec.until };
-  // 窗口外的旧失败记录直接清掉，避免键无限累积
+  // 窗口外的旧失败记录直接清掉，避免键无限累积；
+  // EdgeOne KV 的 delete 会偶发失败，清理失败不能影响访问。
   if (Date.now() - (rec.at || 0) > PWD_LOCK_MS) {
-    await db.kv.delete(key);
+    await db.kv.delete(key).catch(() => {});
     return { locked: false };
   }
   return { locked: (rec.count || 0) >= PWD_MAX_ATTEMPTS };
@@ -455,7 +456,8 @@ async function handlePostUnlock(ctx, cid) {
   }
 
   if (pass && (await verifyPostPassword(pass, post.password))) {
-    await db.kv.delete(lockKey);
+    // 清失败计数失败不影响解锁本身（EdgeOne KV delete 偶发异常）
+    await db.kv.delete(lockKey).catch(() => {});
     const token = randomHex(24);
     await db.grantPostAccess(post.cid, token, Date.now() + CONFIG.POST_PWD_TTL * 1000);
     // 303 See Other：POST 之后回到 GET，刷新页面不会重复提交
