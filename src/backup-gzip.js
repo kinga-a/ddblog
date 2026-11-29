@@ -1,7 +1,10 @@
 /**
- * 备份 gzip 工具 —— 基于 Web Streams，Edge Runtime 与 Node 22 通用。
- * 压缩后的备份可绕过 EdgeOne 1MB 请求体限制，导入时按 magic 自动识别。
+ * 备份 gzip 工具 —— 使用 pako（纯 JS）。
+ * EdgeOne 运行时不保证 CompressionStream/DecompressionStream，线上实测会回退明文；
+ * pako 在 Node 与 Edge Runtime 都能工作。
  */
+import { gzip, ungzip } from 'pako';
+
 const GZIP_MAGIC_0 = 0x1f;
 const GZIP_MAGIC_1 = 0x8b;
 
@@ -10,19 +13,11 @@ export function isGzip(bytes) {
 }
 
 export async function gzipBytes(bytes) {
-  if (typeof CompressionStream !== 'function') {
-    throw new Error('当前运行时不支持 gzip 压缩');
-  }
-  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  return gzip(bytes);
 }
 
 export async function gunzipBytes(bytes, { maxBytes = 40 * 1024 * 1024 } = {}) {
-  if (typeof DecompressionStream !== 'function') {
-    throw new Error('当前运行时不支持 gzip 解压');
-  }
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const out = new Uint8Array(await new Response(stream).arrayBuffer());
+  const out = ungzip(bytes);
   if (out.byteLength > maxBytes) {
     throw new Error('解压后备份超过限制');
   }

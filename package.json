@@ -1,6 +1,6 @@
 {
   "name": "5iblog",
-  "version": "1.9.4",
+  "version": "1.9.5",
   "private": true,
   "type": "module",
   "description": "运行在腾讯 EdgeOne Makers 上的博客系统",
@@ -19,6 +19,7 @@
   "dependencies": {
     "@edgeone/pages-blob": "^0.0.16",
     "esbuild": "^0.28.2",
+    "pako": "^3.0.3",
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.9.5 (2026-11-30)
+
+### 修复
+- 线上 EdgeOne 运行时不支持 `CompressionStream`/`DecompressionStream`，备份 gzip 导出会回退明文、`.json.gz` 导入失败；改用 pako（纯 JS）实现 gzip/gunzip。
+- 线上验证：备份导出恢复 `application/gzip` + `1f 8b`，`.json.gz` 导入正常。
+
 ## v1.9.4 (2026-11-29)
 
 ### 修复
