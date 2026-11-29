@@ -3,7 +3,7 @@
 > 运行在腾讯 EdgeOne Makers（Edge Functions + KV + Blob）上的博客系统，同一份代码也支持本地 Node + SQLite 部署。
 
 [![EdgeOne](https://img.shields.io/badge/EdgeOne-边缘函数%20%2B%20KV%20%2B%20Blob-0052d9)](https://edgeone.ai)
-![version](https://img.shields.io/badge/version-1.7.53-5b6ee1)
+![version](https://img.shields.io/badge/version-1.7.56-5b6ee1)
 ![node](https://img.shields.io/badge/node-%3E%3D22.5-339933)
 
 包含安装向导、后台管理、5iblog 主题、评论、天气、附件、备份恢复、TOTP、MCP 接口与索引维护。
@@ -17,9 +17,9 @@
 - **5iblog 主题复刻**：复用原主题 CSS/JS/表情/字体图标，灯箱、代码高亮、点赞、浏览量、Owo 表情、画图评论、暗色模式
 - **文章自定义路径**：`/archives/<slug>/`，同时保留 `/archives/<cid>/` 旧链接
 - **安装向导**：首次访问自动进入 `/install`，创建管理员
-- **安全**：PBKDF2 密码哈希、TOTP、会话版本吊销、登录/评论限流、评论蜜罐、CSP 报告
+- **安全**：PBKDF2 密码哈希、TOTP、登录失败 3 次后 SVG 验证码、会话版本吊销、登录/评论限流、评论蜜罐、CSP 报告
 - **MCP**：24 个工具，支持文章/分类/标签/评论/站点/媒体/回收站/索引修复
-- **备份恢复**：AES-256-GCM 加密 JSON、凭据脱敏、失败回滚、WebDAV
+- **备份恢复**：AES-256-GCM 加密、gzip 压缩、凭据脱敏、失败回滚、WebDAV
 - **维护入口**：后台一键重建文章索引，清理幽灵条目
 - **插件系统**：JS 钩子与 `/action/<name>` 自定义路由
 
@@ -42,7 +42,7 @@
 | `/category/<slug>/`、`/tag/<slug>/`、`/author/<uid>/` | 分类 / 标签 / 作者归档 |
 | `/search?s=关键词`、`/search/<关键词>/` | 搜索 |
 | `/<slug>/` | 独立页面（如 `/about/`、`/links/`） |
-| `/page/<n>/` | 首页第 n 页（分页） |
+| `/page/<n>/` | 首页第 n 页；`/page/1/` 301 回 `/`，超出总页数 404 |
 | `/guestbook/` | 留言板 |
 | `/about/` | 关于页 |
 | `/feed/`、`/sitemap.xml`、`/robots.txt` | RSS / 站点地图 / 爬虫规则 |
@@ -105,6 +105,7 @@ docker compose up -d --build
 | `PASSWORD_ITERATIONS` | `100000` | PBKDF2 迭代次数（本地可调；Edge 固定 100k） |
 | `ADMIN_RESET_TOKEN` | 空 | 非空时启用 `/admin/reset` |
 | `INSTALL_TOKEN` | 空 | 非空时安装接口要求 `x-install-token` |
+| `CAPTCHA_SECRET` | 空 | 登录验证码 HMAC 密钥；未设置时用 KV 自动生成（建议配置 32+ 位） |
 
 > frp TCP 模式下所有访客 IP 都是 `127.0.0.1`，开启 `ADMIN_ALLOW_IPS` 前必须改用反代或 PROXY protocol。
 
@@ -149,6 +150,7 @@ docker compose up -d --build
 |---|---|
 | `ADMIN_RESET_TOKEN` | 启用 `/admin/reset` 管理员重置入口；未设置时返回 404 |
 | `INSTALL_TOKEN` | 可选，限制公网首次安装（请求头 `x-install-token`） |
+| `CAPTCHA_SECRET` | 建议配置 32+ 位随机串；未设置时用 KV 自动生成，首次并发可能不一致 |
 | `ADMIN_TRUST_PROXY` | 为 `1` 时信任代理 IP 头；需确认边缘会覆写这些头 |
 | `ADMIN_ALLOW_IPS` | 可选后台/MCP IP 白名单 |
 | `LOG_SINK_URL` / `LOG_SINK_TOKEN` | 可选日志中转（见 `docs/edgeone-logging.md`） |
@@ -168,7 +170,7 @@ docker compose up -d --build
 | 分类/标签 | 增删改、文章计数 |
 | 评论 | 通过 / 待审 / 垃圾 / 删除；留言板模式 |
 | 附件 | Blob 上传、删除（回收站） |
-| 备份恢复 | 加密导出、JSON 导入、WebDAV、**维护 → 重建文章索引** |
+| 备份恢复 | 加密/gzip 导出、JSON/.json.gz 导入、WebDAV、**维护 → 重建文章索引** |
 | 安全设置 | 改密、TOTP、MCP 令牌、评论防护、安全事件 |
 | 站点设置 | 站点信息 + 主题配置（Logo、侧栏、首页模块、天气、阅读进度条等） |
 
@@ -284,17 +286,19 @@ curl -X POST https://你的域名/mcp \
 ### 导出
 
 - 后台 → 备份恢复 → 填写密码 → 导出
-- 有密码：AES-256-GCM 加密 JSON；无密码：明文 JSON
+- 默认勾选 **gzip 压缩**，生成 `.json.gz`；可取消勾选导出明文 `.json`
+- 有密码：AES-256-GCM 加密 JSON（再 gzip）；无密码：明文 JSON
 - 包含：文章、页面、分类、标签、评论、索引、站点配置、用户
 - **不包含**：附件二进制、会话、密码哈希、2FA 密钥、WebDAV 密码
 
 ### 恢复
 
-- 支持上传 JSON（≤ 900 KB）或 WebDAV
-- 前端读取文件后以 **JSON body** 提交，绕开 Edge 的 multipart 解析限制
+- 支持 `.json.gz` 与明文 `.json`（自动按 gzip magic 识别），或 WebDAV
+- 上传走 **multipart/form-data**；压缩包请求体 ≤ 950 KB，解压后 ≤ 40 MB
 - `merge`：覆盖同名数据，保留其它内容
 - `replace`：先写入新数据，成功后再清理旧键；失败会尽量回滚
 - 字符串值统一按 JSON 写回，避免 `opt:title/theme` 变成裸文本导致全站 500
+- 压缩后仍超过 950 KB 的备份，请使用 WebDAV 恢复
 
 ### 换机后登录
 
@@ -313,7 +317,7 @@ curl -X POST https://你的域名/mcp \
 - **密码**：PBKDF2-SHA256；默认 100k（适配 Edge 200ms CPU）；登录时自动升级旧哈希
 - **TOTP**：RFC 6238，绑定/登录动态码，失败次数限制与旧码重放保护
 - **会话**：`sessionVersion`，改密/启停 2FA 自动吊销旧会话；Cookie HttpOnly+Secure+SameSite
-- **登录限流**：IP+用户名 5 次锁定，用户名维度 50 次阈值；默认不信任客户端代理头
+- **登录限流**：IP+用户名 5 次锁定，用户名维度 50 次阈值；连续失败 3 次后要求 4 位 SVG 验证码（HMAC token，5 分钟，答案不落 KV）；默认不信任客户端代理头
 - **评论防护**：蜜罐、去重、频率限制、安全事件记录
 - **输出编码**：分类名、页面 slug、归档标题、MCP/API 数据与主题前端统一转义
 - **上传**：附件走 Blob/独立 `/upload/`，响应带 `nosniff`；建议额外加魔数校验
@@ -329,7 +333,7 @@ curl -X POST https://你的域名/mcp \
 | 限制 | 值 | 项目适配 |
 |---|---|---|
 | 代码包 | 5 MB | 构建产物约 420 KB |
-| 请求体 | 1 MB | 备份上传限制 900 KB；恢复改 JSON body |
+| 请求体 | 1 MB | 附件 950 KB；备份导出 gzip，导入压缩包 ≤ 950 KB、解压后 ≤ 40 MB；超大走 WebDAV |
 | CPU | 200 ms | 密码迭代默认 100k；避免单请求重计算 |
 | KV | 1 GB / 单值 25 MB / 最终一致最长 60s | 删除/恢复避免依赖立即回读；失败可重建索引 |
 | Blob | 1 GB / 单值 25 MB | 附件上传 |
@@ -370,7 +374,7 @@ curl -X POST https://你的域名/mcp \
 
 ## 版本与发布
 
-当前版本 **1.7.53**。
+当前版本 **1.7.56**。
 
 ```bash
 npm run release -- --note "本次改动"
@@ -413,6 +417,7 @@ node --experimental-sqlite tools/backup-restore-drill.mjs
 - [ ] 需要时绑定 Blob（`5iblog-uploads`）
 - [ ] 站点使用 HTTPS，后台/MCP 不裸 HTTP 暴露
 - [ ] 设置强随机 `ADMIN_RESET_TOKEN`（不需要时移除）
+- [ ] 配置 `CAPTCHA_SECRET`（建议 32+ 位随机串）
 - [ ] 确认 EdgeOne 是否注入可信 `x-real-ip`，再决定 `ADMIN_TRUST_PROXY`
 - [ ] 备份恢复演练通过；换机恢复后能重置管理员
 - [ ] 部署后访问 `/install`、`/admin`、`/mcp` 做一次冒烟检查

@@ -413,6 +413,8 @@ function adminLayout(ctx, { title, active = '', body = '' }) {
   <link rel="stylesheet" href="/usr/themes/5iblog/assets/css/admin.css?v=${CONFIG.VERSION}">
   <link rel="icon" href="${esc(ctx.options.blog?.JFavicon || '/usr/themes/5iblog/assets/img/favicon.ico')}">
   <meta name="color-scheme" content="light dark">
+  <style>html.restoring-scroll body{visibility:hidden}</style>
+  <script>try{var y=sessionStorage.getItem('admin-scroll:'+location.pathname);if(y!==null)document.documentElement.classList.add('restoring-scroll');}catch(e){}</script>
 </head><body>
   <a class="skip-link" href="#main">跳到主要内容</a>
   <button class="burger" type="button" aria-label="切换导航" aria-expanded="false" aria-controls="admin-side">
@@ -841,6 +843,78 @@ function adminLayout(ctx, { title, active = '', body = '' }) {
     });
     window.addEventListener('popstate',function(){navigateNow(location.pathname+location.search,false);});
     history.replaceState({admin:1},'');
+
+    function showToast(type, text){
+      var old=document.querySelectorAll('.flash-toast');
+      for(var i=0;i<old.length;i++) old[i].remove();
+      var listErr=document.querySelector('[data-webdav-list-error]');
+      if(listErr) listErr.remove();
+      var el=document.createElement('div');
+      el.className='msg '+(type==='err'?'err':'ok')+' flash-toast';
+      el.setAttribute('role', type==='err'?'alert':'status');
+      el.textContent=text;
+      document.body.appendChild(el);
+      setTimeout(function(){el.classList.add('is-hide');setTimeout(function(){if(el.parentNode)el.remove();},220);},5200);
+    }
+    // 提示条升级为固定 toast：长页面滚到 WebDAV 等区域后仍能看到
+    var flash=document.querySelector('.flash-toast');
+    if(flash){
+      var listErr=document.querySelector('[data-webdav-list-error]');
+      if(listErr) listErr.remove();
+      document.body.appendChild(flash);
+      var hideFlash=function(){flash.classList.add('is-hide');setTimeout(function(){if(flash.parentNode)flash.remove();},220);};
+      flash.addEventListener('click',hideFlash);
+      setTimeout(hideFlash,5200);
+    }
+    // 同一后台页面整页刷新后恢复滚动位置；避免保存 WebDAV/设置后跳回顶部
+    try{
+      var scrollKey='admin-scroll:'+location.pathname;
+      var savedY=sessionStorage.getItem(scrollKey);
+      if(savedY!==null){
+        sessionStorage.removeItem(scrollKey);
+        var restoreY=Math.max(0,Number(savedY)||0);
+        // 同步恢复，并在下一帧校正；恢复前 body 由 restoring-scroll 隐藏，避免先闪到顶部
+        window.scrollTo(0,restoreY);
+        requestAnimationFrame(function(){
+          window.scrollTo(0,restoreY);
+          document.documentElement.classList.remove('restoring-scroll');
+        });
+      } else {
+        document.documentElement.classList.remove('restoring-scroll');
+      }
+      history.scrollRestoration='manual';
+      var saveScroll=function(){try{sessionStorage.setItem(scrollKey,String(window.scrollY));}catch(e){}};
+      window.addEventListener('pagehide',saveScroll);
+      document.addEventListener('submit',saveScroll,true);
+      if(/[?&](ok|err|msg)=/.test(location.search)) history.replaceState(history.state,'',location.pathname+location.hash);
+    }catch(e){}
+
+    // WebDAV 测试连接：fetch 提交，不整页刷新，滚动位置完全不动
+    document.addEventListener('click',function(e){
+      var btn=e.target.closest&&e.target.closest('button[name="op"][value="webdav-test"]');
+      if(!btn) return;
+      var form=btn.closest('form');
+      if(!form) return;
+      e.preventDefault();
+      if(btn.disabled) return;
+      var oldText=btn.textContent;
+      btn.disabled=true;
+      btn.textContent='测试中…';
+      var fd=new FormData(form);
+      fd.set('op','webdav-test');
+      fetch(form.action||'/admin/backup',{method:'POST',body:fd,credentials:'same-origin',redirect:'follow'})
+        .then(function(res){
+          var u;
+          try{u=new URL(res.url,location.origin);}catch(err){u=new URL('/admin/backup',location.origin);}
+          var ok=u.searchParams.get('ok'), err=u.searchParams.get('err');
+          if(!res.ok) showToast('err','测试失败（HTTP '+res.status+'）');
+          else if(err) showToast('err',err);
+          else if(ok) showToast('ok',ok);
+          else showToast('err','未收到测试结果，请查看日志');
+        })
+        .catch(function(){showToast('err','测试请求失败，请检查网络');})
+        .finally(function(){btn.disabled=false;btn.textContent=oldText;});
+    },true);
   })();
   </script>
 </body></html>`;
@@ -855,12 +929,14 @@ function json(data, status = 200) {
 
 const MSG = (ctx) => {
   const t = ctx.url.searchParams.get('msg');
-  if (t === 'ok') return `<div class="msg ok">操作成功</div>`;
-  if (t === 'err') return `<div class="msg err">操作失败</div>`;
-  if (t === 'saved') return `<div class="msg ok">已保存</div>`;
-  if (t === 'token') return `<div class="msg ok">已生成新令牌</div>`;
-  if (t === 'slug-invalid') return `<div class="msg err">自定义路径无效：只能使用字母、数字、中文、-、_，且不能是纯数字</div>`;
-  if (t === 'slug-taken') return `<div class="msg err">自定义路径已被其他文章使用</div>`;
+  const ok = (text) => `<div class="msg ok flash-toast" role="status">${text}</div>`;
+  const err = (text) => `<div class="msg err flash-toast" role="alert">${text}</div>`;
+  if (t === 'ok') return ok('操作成功');
+  if (t === 'err') return err('操作失败');
+  if (t === 'saved') return ok('已保存');
+  if (t === 'token') return ok('已生成新令牌');
+  if (t === 'slug-invalid') return err('自定义路径无效：只能使用字母、数字、中文、-、_，且不能是纯数字');
+  if (t === 'slug-taken') return err('自定义路径已被其他文章使用');
   return '';
 };
 
@@ -2161,8 +2237,8 @@ const SECURITY_ACTIONS = new Map([
 function flashNotice(ctx) {
   const ok = ctx.url.searchParams.get('ok');
   const err = ctx.url.searchParams.get('err');
-  if (ok) return `<div class="msg ok">${esc(ok)}</div>`;
-  if (err) return `<div class="msg err">${esc(err)}</div>`;
+  if (ok) return `<div class="msg ok flash-toast" role="status">${esc(ok)}</div>`;
+  if (err) return `<div class="msg err flash-toast" role="alert">${esc(err)}</div>`;
   return '';
 }
 
@@ -2446,7 +2522,7 @@ async function backupPage(ctx) {
       </div>
       ${cfg ? '' : '<p class="hint">先保存配置，才能一键备份或从 WebDAV 恢复。</p>'}
     </form>
-    ${listErr ? `<div class="msg err">读取 WebDAV 目录失败：${esc(listErr)}</div>` : ''}
+    ${listErr ? `<div class="msg err" data-webdav-list-error>读取 WebDAV 目录失败：${esc(listErr)}</div>` : ''}
     ${cfg ? (fileRows ? `<ul class="backup-files">${fileRows}</ul>` : '<p class="hint">目录里还没有备份文件。</p>') : ''}
   </div>`;
 
