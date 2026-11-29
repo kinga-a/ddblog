@@ -1002,13 +1002,28 @@ export class Database {
     const s = await this.kv.getJSON(`sess:${token}`);
     if (!s) return null;
     if (s.exp < Date.now()) {
-      await this.kv.delete(`sess:${token}`);
+      try {
+        await this.kv.delete(`sess:${token}`);
+      } catch {
+        /* 过期会话清理失败可忽略，返回 null 即可 */
+      }
       return null;
     }
     return s;
   }
   async deleteSession(token) {
-    await this.kv.delete(`sess:${token}`);
+    if (!token) return;
+    // EdgeOne KV 的 delete 偶发 system_error_111（清空失败数时已踩过），
+    // 登出不能因此 500：优先写一条过期记录让 getSession 直接判失效，失败再删。
+    try {
+      await this.kv.putJSON(`sess:${token}`, { uid: 0, sv: 0, exp: 0 });
+    } catch {
+      try {
+        await this.kv.delete(`sess:${token}`);
+      } catch {
+        /* 会话凭证会随 Set-Cookie 清除，删除失败不阻断登出 */
+      }
+    }
   }
 
   /**
