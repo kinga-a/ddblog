@@ -599,7 +599,7 @@ document.addEventListener("DOMContentLoaded", () => {
             barStr += `<div class="item" data-type="${escHtml(key)}">${escHtml(key)}</div>`;
             scrollStr += `
                             <ul class="scroll" data-type="${key}">
-								${item.map((_) => `<li class="item" data-text="${escHtml(_.data)}">${key === "颜文字" ? `${escHtml(_.icon)}` : `<img src="${escHtml(safeUrl(window.Blog.THEME_URL + _.icon))}" alt="${escHtml(_.data)}"/>`}</li>`).join("")}
+								${item.map((_) => `<li class="item" data-text="${escHtml(_.data)}">${key === "颜文字" ? `${escHtml(_.icon)}` : `<img loading="lazy" decoding="async" src="${escHtml(safeUrl(window.Blog.THEME_URL + _.icon))}" alt="${escHtml(_.data)}"/>`}</li>`).join("")}
                             </ul>
                         `;
           }
@@ -645,12 +645,18 @@ document.addEventListener("DOMContentLoaded", () => {
       $(".blog_motto").html(t || DEFAULT_MOTTO);
     };
     if (motto.includes("http")) {
-      $.ajax({
-        url: motto,
-        dataType: "text",
-        success: paint,
-        error: () => paint(),
-      });
+      // 先显示默认文案，诗词接口延后到首屏之外；失败/超时也回退默认，避免侧栏空白
+      paint(DEFAULT_MOTTO);
+      const loadMotto = () => {
+        $.ajax({
+          url: motto,
+          dataType: "text",
+          timeout: 1500,
+          success: paint,
+          error: () => paint(),
+        });
+      };
+      setTimeout(loadMotto, 1200);
     } else {
       paint(motto);
     }

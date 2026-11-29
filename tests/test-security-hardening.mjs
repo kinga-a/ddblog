@@ -24,7 +24,7 @@ class MockKV {
 }
 globalThis.BLOG_KV = new MockKV();
 
-const { default: onRequest } = await import('./src/main.js');
+const { default: onRequest } = await import('../src/main.js');
 let cookie = '';
 
 async function call(method, path, { form, headers: extra } = {}) {

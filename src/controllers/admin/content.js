@@ -1,0 +1,317 @@
+import { hashPassword } from '../../auth/password.js';
+import { CONFIG } from '../../config.js';
+import { escapeHtml as esc } from '../../render/markdown.js';
+import { adminLayout } from './layout.js';
+import { json, redirect, flashNotice, ADMIN_LIST_PAGE_SIZE, ADMIN_COMMENT_PAGE_SIZE, ADMIN_ATTACHMENT_PAGE_SIZE, html, MSG } from './shared.js';
+
+export async function postsList(ctx) {
+  const { db, url } = ctx;
+  const page = parseInt(url.searchParams.get('page') || '1', 10);
+  const list = await db.listContentsIndex({ type: 'post', page, pageSize: ADMIN_LIST_PAGE_SIZE, allStatus: true });
+  const rows = list.items
+    .map(
+      (p) => `<tr>
+    <td data-label="ID">${p.cid}</td>
+    <td data-label="标题"><a href="/archives/${p.cid}/" target="_blank">${esc(p.title)}</a></td>
+    <td data-label="状态"><span class="badge ${p.status === 'publish' ? 'green' : p.status === 'hidden' ? 'yellow' : ''}">${p.status === 'publish' ? '公开' : p.status === 'hidden' ? '隐藏' : p.status}</span></td>
+    <td data-label="评论">${p.commentsNum || 0}</td>
+    <td data-label="时间">${new Date(p.created * 1000).toLocaleString('zh-CN')}</td>
+    <td>
+      <a class="btn sm" href="/admin/post?cid=${p.cid}">编辑</a>
+      <form method="post" action="/admin/delete" style="display:inline" data-confirm="确定删除该文章？">
+        <input type="hidden" name="cid" value="${p.cid}">
+        <button class="btn sm danger" type="submit">删除</button>
+      </form>
+    </td>
+  </tr>`
+    )
+    .join('');
+  const pager = list.pages > 1
+    ? `<p class="hint">第 ${list.page} / ${list.pages} 页
+      ${list.page > 1 ? `<a href="?page=${list.page - 1}">上一页</a>` : ''}
+      ${list.page < list.pages ? `<a href="?page=${list.page + 1}">下一页</a>` : ''}</p>`
+    : '';
+  const body = `${MSG(ctx)}
+  <div class="page-head"><h1>管理文章（${list.total}）</h1><a class="btn primary" href="/admin/post?type=post"><i class="fa fa-pencil" aria-hidden="true"></i>撰写文章</a></div>
+  <div class="card">
+    <table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">状态</th><th scope="col">评论</th><th scope="col">发布时间</th><th scope="col">操作</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6">暂无文章</td></tr>'}</tbody></table>
+    ${pager}
+  </div>`;
+  return html(adminLayout(ctx, { title: '管理文章', active: 'posts', body }));
+}
+
+export async function pagesList(ctx) {
+  const { db } = ctx;
+  const list = await db.listContentsIndex({ type: 'page', pageSize: 100, allStatus: true, order: 'order' });
+  const total = list.items.length;
+  const rows = list.items
+    .map(
+      (p, i) => `<tr>
+    <td data-label="ID">${p.cid}</td>
+    <td data-label="标题"><a href="/${encodeURIComponent(p.slug)}/" target="_blank">${esc(p.title)}</a></td>
+    <td data-label="路径"><code>/${esc(p.slug)}/</code></td>
+    <td data-label="状态"><span class="badge ${p.status === 'publish' ? 'green' : ''}">${p.status === 'publish' ? '公开' : p.status}</span></td>
+    <td data-label="排序"><span class="order-pos">${i + 1}</span></td>
+    <td data-label="操作" class="page-ops">
+      <form method="post" action="/admin/page-order" style="display:inline">
+        <input type="hidden" name="cid" value="${p.cid}">
+        <input type="hidden" name="direction" value="up">
+        <button class="btn sm" type="submit" title="上移" aria-label="上移" ${i === 0 ? 'disabled' : ''}>↑</button>
+      </form>
+      <form method="post" action="/admin/page-order" style="display:inline">
+        <input type="hidden" name="cid" value="${p.cid}">
+        <input type="hidden" name="direction" value="down">
+        <button class="btn sm" type="submit" title="下移" aria-label="下移" ${i === total - 1 ? 'disabled' : ''}>↓</button>
+      </form>
+      <a class="btn sm" href="/admin/page?cid=${p.cid}">编辑</a>
+      <form method="post" action="/admin/delete" style="display:inline" data-confirm="确定删除该页面？">
+        <input type="hidden" name="cid" value="${p.cid}">
+        <button class="btn sm danger" type="submit">删除</button>
+      </form>
+    </td>
+  </tr>`
+    )
+    .join('');
+  const body = `${MSG(ctx)}
+  <div class="page-head"><h1>管理页面（${list.total}）</h1><a class="btn primary" href="/admin/page"><i class="fa fa-plus" aria-hidden="true"></i>创建页面</a></div>
+  <div class="card">
+    <table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">路径</th><th scope="col">状态</th><th scope="col">排序</th><th scope="col">操作</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6">暂无页面</td></tr>'}</tbody></table>
+  </div>`;
+  return html(adminLayout(ctx, { title: '管理页面', active: 'pages', body }));
+}
+
+export async function pageOrderAction(ctx) {
+  const { db, url } = ctx;
+  const form = await ctx.request.formData();
+  const cid = parseInt(form.get('cid') || '0', 10);
+  const direction = form.get('direction') === 'up' ? -1 : 1;
+  const list = await db.listContentsIndex({ type: 'page', pageSize: 1000, allStatus: true, order: 'order' });
+  const items = [...list.items];
+  const index = items.findIndex((p) => p.cid === cid);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= items.length) {
+    return redirect(url, '/admin/pages', { msg: 'ok' });
+  }
+  const [moved] = items.splice(index, 1);
+  items.splice(target, 0, moved);
+  for (let i = 0; i < items.length; i += 1) {
+    await db.updateContent(items[i].cid, { order: i + 1 });
+  }
+  return redirect(url, '/admin/pages', { msg: 'ok' });
+}
+
+export async function postTagNames(db, post) {
+  if (!post || !(post.tags || []).length) return '';
+  const byMid = new Map((await db.getMetasBatch(post.tags)).map((m) => [m.mid, m]));
+  return post.tags.map((mid) => byMid.get(mid)?.name).join(',');
+}
+
+export function categoryChecks(cats, selected = []) {
+  return cats
+    .map(
+      (c) => `<label style="font-weight:400;display:inline-flex;align-items:center;margin-right:14px;gap:4px">
+      <input type="checkbox" name="categories" value="${c.mid}" ${selected.includes(c.mid) ? 'checked' : ''}> ${esc(c.name)}</label>`
+    )
+    .join('');
+}
+
+export async function postEditor(ctx, kind) {
+  const { db, url, user } = ctx;
+  const cid = parseInt(url.searchParams.get('cid') || '0', 10);
+  let post = null;
+  if (cid) post = await db.getContent(cid);
+  const isNew = !post;
+  const isPage = kind === 'page' || post?.type === 'page';
+  const cats = await db.listMetas('category');
+  const tagNames = await postTagNames(db, post);
+  const slugValue = post?.slug && String(post.slug) !== String(post.cid) ? post.slug : '';
+  const catChecks = categoryChecks(cats, post?.categories || []);
+  const modeValue = post?.fields?.mode || '';
+  const modeOptions = ['', 'links', 'guestbook'];
+  if (modeValue && !modeOptions.includes(modeValue)) modeOptions.push(modeValue);
+  const modeLabels = { '': '普通内容', links: 'links（友链卡片）', guestbook: 'guestbook（便签留言墙）' };
+
+  const body = `${MSG(ctx)}
+  <h1>${isNew ? (isPage ? '创建页面' : '撰写文章') : `编辑：${esc(post.title)}`}</h1>
+  <div class="card">
+  <form method="post" action="/admin/post">
+    ${cid ? `<input type="hidden" name="cid" value="${cid}">` : ''}
+    <input type="hidden" name="type" value="${isPage ? 'page' : 'post'}">
+    ${isPage
+      ? `<div class="row">
+        <div class="item" style="flex:2 1 320px"><label>标题</label><input type="text" name="title" value="${esc(post?.title || '')}" required></div>
+        <div class="item" style="flex:1 1 280px"><label>缩略名（URL 路径）</label>
+          <div class="slug-input"><span>/</span><input type="text" name="slug" value="${esc(post?.slug || '')}" placeholder="about" pattern="[a-zA-Z0-9_-]+"></div>
+          <div class="hint">访问路径 /缩略名/，留空自动生成</div>
+        </div>
+      </div>`
+      : `<div class="row">
+        <div class="item" style="flex:2 1 320px"><label>标题</label><input type="text" name="title" value="${esc(post?.title || '')}" required></div>
+        <div class="item" style="flex:1 1 240px"><label>自定义路径（可选）</label>
+          <div class="slug-input"><span>/archives/</span><input type="text" name="slug" value="${esc(slugValue)}" maxlength="60" placeholder="留空使用文章 ID"></div>
+          <div class="hint">仅字母、数字、-、_ 或中文；留空自动使用文章 ID</div>
+        </div>
+      </div>`}
+    <div class="item"><label>内容（支持 Markdown，<!--more--> 之前为摘要）</label>
+      <textarea name="text" id="blog-md-text" class="md-textarea" aria-label="内容（支持 Markdown）" style="min-height:320px">${esc(post?.text || '')}</textarea></div>
+    <div class="mode-help" data-mode-help hidden>
+      <div data-help-links hidden>
+        <strong>友链填写格式</strong>
+        <p>一行一条友链，字段用两个竖线 || 分隔：名称 || 链接 || 头像 || 描述 || 背景色</p>
+        <pre>5i博客||https://example.com||https://example.com/avatar.png||记录技术与生活||#4C83FF
+张三的博客||https://zhangsan.example.com||https://zhangsan.example.com/logo.jpg||前端开发 / 摄影爱好者||#F072B6</pre>
+        <p>头像、描述、背景色均可留空；头像为空时自动生成，背景色需 #RRGGBB；行首不要加 - 等列表符号。</p>
+      </div>
+      <div data-help-guestbook hidden>
+        <strong>留言墙模式</strong>
+        <p>整页会渲染为便签留言墙，正文内容作为留言板介绍展示在标题下方。</p>
+      </div>
+    </div>
+    <div class="row">
+      <div class="item"><label>状态</label>
+        <select name="status">
+          <option value="publish" ${post?.status !== 'hidden' ? 'selected' : ''}>公开</option>
+          <option value="hidden" ${post?.status === 'hidden' ? 'selected' : ''}>隐藏</option>
+        </select></div>
+      ${isPage ? '' : `<div class="item"><label>访问密码（可选）</label>
+        <input type="password" name="password" autocomplete="new-password" placeholder="${post?.password ? '已设置，留空表示保留' : '留空表示不加密'}">
+        ${post?.password ? '<label class="pw-clear"><input type="checkbox" name="clearPassword" value="1"> 清除访问密码</label>' : ''}
+        <div class="hint">${post?.password ? '填写新密码会替换旧密码；勾选「清除访问密码」可关闭密码访问' : '留空表示不加密'}</div>
+      </div>`}
+      <div class="item"><label>允许评论</label>
+        <select name="allowComment">
+          <option value="1" ${post?.allowComment !== false ? 'selected' : ''}>允许</option>
+          <option value="0" ${post?.allowComment === false ? 'selected' : ''}>禁止</option>
+        </select></div>
+    </div>
+    ${isPage ? '' : `<div class="item"><label>所属分类</label><div>${catChecks || '<span class="hint">暂无分类，可先在「分类/标签」中创建</span>'}</div></div>
+    <div class="item"><label>标签（逗号分隔，自动创建）</label><input type="text" name="tags" value="${esc(tagNames)}" placeholder="生活, 技术"></div>`}
+    <div class="item"><label>自定义字段</label>
+      <div class="fields-grid">
+        <div class="item"><input type="text" name="field_thumb" value="${esc(post?.fields?.thumb || '')}" placeholder="缩略图 URL（thumb）"></div>
+        <div class="item"><input type="text" name="field_abstract" value="${esc(post?.fields?.abstract || '')}" placeholder="摘要（abstract）"></div>
+        <div class="item"><select name="field_mode" aria-label="特殊模式" title="特殊模式">${modeOptions.map((m) => `<option value="${esc(m)}"${modeValue === m ? ' selected' : ''}>${esc(modeLabels[m] || m)}</option>`).join('')}</select></div>
+        <div class="item"><input type="text" name="field_keywords" value="${esc(post?.fields?.keywords || '')}" placeholder="SEO 关键词（keywords，逗号分隔）"></div>
+        <div class="item"><input type="text" name="field_description" value="${esc(post?.fields?.description || '')}" placeholder="SEO 描述（description）"></div>
+      </div>
+      <div class="hint">5iblog 主题扩展字段：thumb=封面图、abstract=列表摘要、keywords/description=SEO；特殊模式 mode=links 时正文按「名称||URL||头像」每行渲染友链卡片，mode=guestbook 时整页渲染便签留言墙（无需在站点设置中开启）。</div>
+    </div>
+    <button class="btn primary" type="submit">${isNew ? '发布' : '保存修改'}</button>
+    <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
+  </form>
+  </div>
+  <link rel="stylesheet" href="/usr/themes/5iblog/assets/lib/easymde@2.18.0/easymde.min.css">
+  <script>(function(){var f=document.querySelector('form[action="/admin/post"]');if(!f)return;var s=f.querySelector('select[name="field_mode"]');var h=f.querySelector('[data-mode-help]');if(!s||!h)return;function sync(){var v=s.value,l=h.querySelector('[data-help-links]'),g=h.querySelector('[data-help-guestbook]');h.hidden=!(v==='links'||v==='guestbook');if(l)l.hidden=v!=='links';if(g)g.hidden=v!=='guestbook';}s.addEventListener('change',sync);sync();})();</script>
+  <script src="/usr/themes/5iblog/assets/js/5iblog.admin-editor.min.js?v=${CONFIG.VERSION}" defer></script>`;
+  return html(adminLayout(ctx, { title: isNew ? '撰写' : '编辑', active: isPage ? 'page' : 'post', body }));
+}
+
+export async function resolveTagIds(db, rawTags) {
+  const names = String(rawTags || '')
+    .split(/[,，]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!names.length) return [];
+  const existing = new Map((await db.listMetas('tag')).map((t) => [t.name, t]));
+  const ids = [];
+  for (const name of names) {
+    let tag = existing.get(name);
+    if (!tag) {
+      tag = await db.createMeta({ name, slug: name, type: 'tag' });
+      existing.set(name, tag);
+    }
+    ids.push(tag.mid);
+  }
+  return ids;
+}
+
+export function parsePostFields(form, existing = {}) {
+  const fields = { ...existing };
+  for (const k of ['thumb', 'abstract', 'mode', 'keywords', 'description']) {
+    const v = String(form.get(`field_${k}`) || '').trim();
+    if (v) fields[k] = v;
+    else delete fields[k];
+  }
+  return fields;
+}
+
+export async function savePost(ctx) {
+  const { db, user, url } = ctx;
+  const form = await ctx.request.formData();
+  const cid = parseInt(form.get('cid') || '0', 10);
+  const type = form.get('type') === 'page' ? 'page' : 'post';
+  const title = String(form.get('title') || '').trim() || '未命名';
+  const text = String(form.get('text') || '');
+  let slug = String(form.get('slug') || '').trim().replace(/^\/+|\/+$/g, '');
+  const existing = cid ? await db.getContent(cid) : null;
+  let slugNotice = '';
+  if (type === 'page') {
+    if (!slug) slug = 'page-' + Date.now().toString(36);
+    // 页面 slug 同样只允许安全字符，避免输出到 URL/HTML 时形成注入
+    else if (!/^[\p{L}\p{N}_-]{1,60}$/u.test(slug)) slug = 'page-' + Date.now().toString(36);
+  } else if (!slug) {
+    // 留空：沿用文章 ID
+    slug = cid ? String(cid) : '';
+  } else {
+    const valid = /^[\p{L}\p{N}_-]{1,60}$/u.test(slug) && !/^\d+$/u.test(slug);
+    const hit = await db.getContentBySlug(slug, 'post');
+    if (!valid || (hit && hit.cid !== cid)) {
+      slugNotice = valid ? 'slug-taken' : 'slug-invalid';
+      slug = cid ? String(existing?.slug || cid) : '';
+    }
+  }
+  const categories = form.getAll('categories').map(Number).filter(Boolean);
+  const tags = await resolveTagIds(db, form.get('tags'));
+  const fields = parsePostFields(form, existing?.fields || {});
+
+  // 访问密码不落明文。留空 = 不修改（编辑时沿用旧值）；改造前写下的明文，
+  // 在这篇文章下次被保存时自动转成 PBKDF2。
+  const rawPassword = String(form.get('password') || '');
+  const clearPassword = form.get('clearPassword') === '1';
+  let password = '';
+  if (clearPassword) {
+    password = '';
+  } else if (rawPassword) {
+    password = await hashPassword(rawPassword);
+  } else if (existing) {
+    password = existing.password || '';
+  }
+
+  const data = {
+    title,
+    slug,
+    text,
+    type,
+    status: form.get('status') === 'hidden' ? 'hidden' : 'publish',
+    password,
+    allowComment: form.get('allowComment') === '1',
+    categories,
+    tags,
+    fields,
+    authorId: user.uid,
+  };
+
+  if (cid) {
+    await db.updateContent(cid, data);
+  } else {
+    await db.createContent(data);
+  }
+  return redirect(url, type === 'page' ? '/admin/pages' : '/admin/posts', { msg: slugNotice || 'saved' });
+}
+
+export async function deletePost(ctx) {
+  const { db, url } = ctx;
+  const form = await ctx.request.formData();
+  const cid = parseInt(form.get('cid') || '0', 10);
+  // 附件和文章共用这个入口，删完要回各自的列表
+  let back = '/admin/posts';
+  if (cid) {
+    const row = await db.getContent(cid);
+    if (row && row.type === 'attachment') back = '/admin/uploads';
+    else if (row && row.type === 'page') back = '/admin/pages';
+    await db.trashContent(cid, 'admin');
+  }
+  return redirect(url, back, { msg: 'ok' });
+}

@@ -51,7 +51,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 	/* 激活代码高亮 */
 	{
-		Prism.highlightAll();
+		if (window.Prism && typeof Prism.highlightAll === 'function') Prism.highlightAll();
 		$("pre[class*='language-']").each(function (index, item) {
 			let text = $(item).find("code[class*='language-']").text();
 			let span = $(`<span class="copy"><i class="fa fa-clone"></i></span>`);

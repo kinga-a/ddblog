@@ -24,7 +24,7 @@ class MockKV {
 }
 globalThis.BLOG_KV = new MockKV();
 
-const { default: onRequest } = await import('./src/main.js');
+const { default: onRequest } = await import('../src/main.js');
 const TOKEN = 'mcp_' + 'a1b2c3d4'.repeat(6);
 let cookie = '';
 

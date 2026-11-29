@@ -1,6 +1,6 @@
 {
   "name": "5iblog",
-  "version": "1.7.56",
+  "version": "1.9.3",
   "private": true,
   "type": "module",
   "description": "运行在腾讯 EdgeOne Makers 上的博客系统",
@@ -8,8 +8,8 @@
     "build": "node build.mjs",
     "start": "node --no-warnings --experimental-sqlite server.mjs",
     "start:prod": "node --no-warnings --experimental-sqlite server.mjs --host 0.0.0.0 --port 8080",
-    "test": "node test.mjs && node test-bundle.mjs && node test-security.mjs && node test-security-hardening.mjs && node test-log-sink.mjs && node test-mcp.mjs && node test-legacy-compat.mjs && node test-weather.mjs && node --test test-captcha.mjs && node --test test-backup-gzip.mjs && node --test test-markdown.mjs && node --test test-md-toolbar.mjs && node --test test-theme-motto.mjs && node --test test-backup.mjs && node --test test-trash.mjs && node test-e2e.mjs && node tools/edge-runtime-check.mjs && node tools/edge-install-check.mjs",
-    "test:sqlite": "node --no-warnings --experimental-sqlite --test test-sqlite.mjs",
+    "test": "node tests/test.mjs && node tests/test-bundle.mjs && node tests/test-security.mjs && node tests/test-security-hardening.mjs && node tests/test-log-sink.mjs && node tests/test-mcp.mjs && node tests/test-legacy-compat.mjs && node tests/test-weather.mjs && node --test tests/test-captcha.mjs && node --test tests/test-backup-gzip.mjs && node --test tests/test-markdown.mjs && node --test tests/test-md-toolbar.mjs && node --test tests/test-theme-motto.mjs && node --test tests/test-backup.mjs && node --test tests/test-trash.mjs && node tests/test-e2e.mjs && node tools/edge-runtime-check.mjs && node tools/edge-install-check.mjs",
+    "test:sqlite": "node --no-warnings --experimental-sqlite --test tests/test-sqlite.mjs",
     "build:theme": "node tools/build-theme-assets.mjs",
     "release": "node scripts/package-release.mjs"
   },

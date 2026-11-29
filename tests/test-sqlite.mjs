@@ -11,9 +11,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openSqliteStore, SqliteBlobStorage } from './src/storage/sqlite.js';
-import { KV } from './src/storage/kv.js';
-import { Database } from './src/db.js';
+import { openSqliteStore, SqliteBlobStorage } from '../src/storage/sqlite.js';
+import { KV } from '../src/storage/kv.js';
+import { Database } from '../src/db.js';
 
 const dir = mkdtempSync(join(tmpdir(), '5iblog-sqlite-'));
 const dbPath = join(dir, 'blog.sqlite');

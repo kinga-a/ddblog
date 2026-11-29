@@ -30,7 +30,7 @@ class MockKV {
 }
 globalThis.BLOG_KV = new MockKV();
 
-const { default: onRequest } = await import('./edge-functions/[[default]].js');
+const { default: onRequest } = await import('../edge-functions/[[default]].js');
 let cookie = '';
 
 async function call(method, path, { form } = {}) {
@@ -97,7 +97,7 @@ await test('bundle: 不存在的 /usr/ 静态资源返回 404 而非 500', async
 
 await test('bundle: 产物保留顶层 onRequest 绑定（EdgeOne shim 裸引用它）', async () => {
   const fs = await import('node:fs');
-  const code = fs.readFileSync('./edge-functions/[[default]].js', 'utf8');
+  const code = fs.readFileSync('edge-functions/[[default]].js', 'utf8');
   // 一旦标识符被压缩，CLI 内联后的 shim 会抛 ReferenceError → 线上 545
   assert.ok(
     /\bfunction\s+onRequest\b/.test(code),
@@ -107,10 +107,10 @@ await test('bundle: 产物保留顶层 onRequest 绑定（EdgeOne shim 裸引用
 
 await test('bundle: 根路径入口 index.js 存在且与 catch-all 一致', async () => {
   const fs = await import('node:fs');
-  const a = fs.readFileSync('./edge-functions/[[default]].js', 'utf8');
+  const a = fs.readFileSync('edge-functions/[[default]].js', 'utf8');
   // 官方路由表：edge-functions/index.js → example.com/
   // 缺了它 `/` 不匹配任何函数路由，落到静态层后因无 index.html 而 404
-  const b = fs.readFileSync('./edge-functions/index.js', 'utf8');
+  const b = fs.readFileSync('edge-functions/index.js', 'utf8');
   assert.equal(a, b);
 });
 

@@ -7,10 +7,10 @@
  */
 import assert from 'node:assert';
 import { readFile, readdir } from 'node:fs/promises';
-import { pageNav, thumbnail } from './src/render/html.js';
-import { KV } from './src/storage/kv.js';
-import { BlobStorage } from './src/storage/blob.js';
-import { Database } from './src/db.js';
+import { pageNav, thumbnail } from '../src/render/html.js';
+import { KV } from '../src/storage/kv.js';
+import { BlobStorage } from '../src/storage/blob.js';
+import { Database } from '../src/db.js';
 
 /**
  * 假 Blob store，**刻意复刻真实 SDK 的两个行为**：
@@ -63,7 +63,7 @@ class MockKV {
 
 globalThis.BLOG_KV = new MockKV();
 
-const { default: onRequest } = await import('./src/main.js');
+const { default: onRequest } = await import('../src/main.js');
 
 let cookie = '';
 let reqCount = 0;
@@ -130,7 +130,8 @@ await test('安装后首页 200 且包含 Blog 主题结构', async () => {
   const html = await res.text();
   assert.ok(html.includes('blog_header'), '应包含 Blog header');
   assert.ok(html.includes('Hello 5iblog'), '应包含示例文章');
-  assert.ok(html.includes('usr/themes/5iblog/assets/css/5iblog.global.min.css'), '应引用 Blog 原版 CSS');
+  // v1.9.3 起 mode+normalize+global+responsive 合并为单文件 base.min.css（阻塞 CSS 10 → 7）
+  assert.ok(html.includes('usr/themes/5iblog/assets/css/5iblog.base.min.css'), '应引用合并后的基础 CSS');
 });
 
 await test('文章页渲染（/archives/1/）', async () => {
@@ -320,7 +321,9 @@ await test('主题：侧边滑出面板 slideout 对齐 5i.ink', async () => {
   const img = /<img width="100%" height="150" class="blog_header__slideout-image" src="([^"]*)" alt="侧边栏壁纸"/.exec(seg);
   assert.ok(img, '壁纸图结构不符（需 width="100%" height="150"）');
   assert.ok(img[1], '壁纸图 src 为空');
-  const asideBg = /data-src="([^"]+)" alt="博主栏壁纸"/.exec(html);
+  // v1.9.2 起博主栏壁纸改为直连 src（本来就不是懒加载图），并加 fetchpriority/loading=eager 提前 LCP
+  const asideBg = /<img width="100%" height="120" class="image" src="([^"]+)" alt="博主栏壁纸"/.exec(html)
+    || /data-src="([^"]+)" alt="博主栏壁纸"/.exec(html);
   assert.ok(asideBg, '缺少博主栏背景图');
   assert.equal(img[1], asideBg[1], '侧边栏壁纸应与博主栏背景图使用同一 URL');
 
@@ -1285,7 +1288,7 @@ await test('TOTP：获取绑定二维码页面', async () => {
 });
 
 await test('TOTP：动态码正确时绑定成功', async () => {
-  const { totpAt } = await import('./src/auth/totp.js');
+  const { totpAt } = await import('../src/auth/totp.js');
   const secret = JSON.parse(globalThis.BLOG_KV.map.get('opt:totpPending:1'));
   const code = await totpAt(secret, Math.floor(Date.now() / 1000 / 30));
   const res = await call('POST', '/admin/security', { form: { op: 'enable', totp: code } });
@@ -1308,7 +1311,7 @@ await test('TOTP：错误动态码被拒', async () => {
 });
 
 await test('TOTP：正确动态码登录成功', async () => {
-  const { totpAt } = await import('./src/auth/totp.js');
+  const { totpAt } = await import('../src/auth/totp.js');
   const user = JSON.parse(globalThis.BLOG_KV.map.get('user:1'));
   const code = await totpAt(user.totpSecret, Math.floor(Date.now() / 1000 / 30));
   // 先走密码步骤拿 pending token
@@ -1654,7 +1657,7 @@ async function latestPostCid() {
 /** 管理员登录（前面已启用 TOTP，必须走两步） */
 async function loginAdmin() {
   cookie = '';
-  const { totpAt } = await import('./src/auth/totp.js');
+  const { totpAt } = await import('../src/auth/totp.js');
   const user = JSON.parse(_kv.map.get('user:1'));
   const code = await totpAt(user.totpSecret, Math.floor(Date.now() / 1000 / 30));
   const step1 = await call('POST', '/admin/login', { form: { name: 'admin', password: 'password123', step: 'password' } });

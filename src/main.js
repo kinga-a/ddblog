@@ -12,7 +12,8 @@ import { handleFrontend } from './controllers/frontend.js';
 import { handleMcp } from './mcp.js';
 import { escapeHtml } from './render/markdown.js';
 import { runHooks, runAction, hasAction, loadBuiltinPlugins } from './plugins.js';
-import { setOwoMap, BLOG_DEFAULTS } from './render/theme-5iblog.js';
+import { setOwoMap } from './render/theme-5iblog.js';
+import { BLOG_DEFAULTS } from './render/theme-defaults.js';
 import owoJson from './owo.js';
 import { createRequestLogger, createRequestId, requestMeta, safePath } from './logging.js';
 import {

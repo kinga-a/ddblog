@@ -22,7 +22,7 @@ class MockKV {
 }
 globalThis.BLOG_KV = new MockKV();
 
-const { default: onRequest } = await import('./src/main.js');
+const { default: onRequest } = await import('../src/main.js');
 let cookie = '';
 async function call(method, path, { form, headers: extra, raw } = {}) {
   const headers = { ...(extra || {}) };
@@ -165,7 +165,7 @@ await test('[安全] 评论内容 XSS 转义', async () => {
 await test('[安全] 登录失败限流：连续错误后锁定', async () => {
   // v1.7.52 起：失败 3 次后先过图形验证码再校验密码（答案不落 KV，由 HMAC token 承载）。
   // 这里直接调用 createCaptcha 取得答案，模拟真实用户逐次解题，验证锁定链路依然有效。
-  const { createCaptcha } = await import('./src/auth/captcha.js');
+  const { createCaptcha } = await import('../src/auth/captcha.js');
   const dbStub = {
     async getOption(n) {
       const v = globalThis.BLOG_KV.map.get(`opt:${n}`);

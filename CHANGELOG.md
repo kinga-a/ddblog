@@ -1,5 +1,58 @@
 # Changelog
 
+## v1.9.3 (2026-11-29)
+
+### 性能
+- 合并基础 CSS：mode+normalize+global+responsive → `5iblog.base.min.css`，首页阻塞 CSS 10 → 7，文章页 10 → 8；构建时自动生成。
+- 座右铭接口延后 1.2 秒、1.5 秒超时，并先显示默认文案；首屏不再等待外部诗词 XHR。
+- 实测：诗词 XHR 在 1553ms 才发起；基础 CSS 4 请求 → 1；Prism 仍按需；无功能回归。
+
+### 说明
+- 图片 srcset 需要图像处理工具（当前环境无 ImageMagick/sharp），暂缓。
+- 匿名 HTML 的 CDN 缓存涉及动态浏览数、隐藏文章、密码文章，暂不加 `s-maxage`。
+
+## v1.9.2 (2026-11-29)
+
+### 性能
+- 文章页 Prism/剪贴板按需加载：正文无代码块时不加载 `prism.min.js`（约 508KB）与 clipboard；post_page.js 增加 Prism 存在性判断。
+- 侧栏博主壁纸改为 `loading="eager"` + `fetchpriority="high"`，文章页“相关推荐”首图同样处理，提前 LCP。
+- 评论 OωO 表情图片加 `loading="lazy"`，首屏 0 张表情请求。
+- 实测文章页：170 → 40 请求，1.78MB → 803KB，LCP 680 → 464ms；移动文章页 37 请求 / 760KB / LCP 392ms。
+
+## v1.9.1 (2026-11-29)
+
+### 重构
+- 测试文件从项目根目录移到 `tests/`，`npm test` / `test:sqlite` 路径同步更新；断言与覆盖不变，全量测试通过。
+
+## v1.9.0 (2026-11-29)
+
+### 重构（行为不变）
+- 继续拆分后台控制器：`admin/content.js`（文章/页面）、`admin/settings.js`（站点/主题）、`admin/backup.js`（备份/WebDAV）、`admin/security.js`（安全设置）；`admin.js` 从 2047 降到 908 行。
+- 新增 `src/db/index-store.js`：把索引缓存/失效从大文件 `db.js` 抽出（5 秒 TTL + 写点失效 + 浅拷贝）。
+- 全量测试 104/8/11/16 + SQLite 9 项通过；公开页与后台 15 个页面全部 200。
+
+### 说明
+- `theme-5iblog.js` 模板暂不拆，需逐页 HTML 快照；`mcp.js` / `frontend.js` 后续同法拆分。
+
+## v1.8.0 (2026-11-29)
+
+### 重构（行为不变）
+- 新增 `src/render/theme-defaults.js`：`BLOG_DEFAULTS`、`normalizeBirthday` 从 1600 行主题渲染器分离；main/install/admin 只依赖默认配置层。
+- 新增 `src/controllers/admin/shared.js`：登录限流、验证码常量、json/redirect/提示/toast helper。
+- 新增 `src/controllers/admin/layout.js`：后台布局、导航、SPA 导航、确认弹窗、toast 脚本。
+- 新增 `src/controllers/admin/auth.js`：登录页、密码/TOTP/验证码流程。
+- `admin.js` 2821 → 2047 行；`theme-5iblog.js` 1597 → 1548 行。
+- 保持所有 URL、HTML、API、MCP、备份、验证码、EdgeOne 构建行为不变；104/8/11/16 测试通过。
+
+### 说明
+- `db.js` / `mcp.js` / `frontend.js` 暂不拆，避免高风险；后续按同样方式分批。
+
+## v1.7.57 (2026-11-29)
+
+### 优化
+- 接口检查：`/admin/captcha` 增加按 IP 的 10 秒/20 次限流，超限返回 429，避免匿名刷新验证码消耗 CPU/KV；前端「换一张」超限时提示「稍后再试」。
+- `/5iblog/api` 搜索关键词截断到 100 字符，避免超长参数做无意义的索引过滤。
+
 ## v1.7.56 (2026-11-29)
 
 ### 修复

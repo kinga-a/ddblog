@@ -1,3 +1,5 @@
+import { BLOG_DEFAULTS, normalizeBirthday } from './theme-defaults.js';
+export { BLOG_DEFAULTS, normalizeBirthday };
 /**
  * 5iblog 主题渲染器 —— 复用 5iblog 主题原版 CSS/JS/静态资源
  * 服务端输出与 Blog DOM 结构一致的 HTML
@@ -16,16 +18,6 @@ const DEFAULT_ASSETS_BASE = '/usr/themes/5iblog';
 /** 首页归档时间线最多展示的文章数 */
 const TIMELINE_LIMIT = 120;
 
-/** 建站日期输入容错：支持 2024/1/1、2024-01-01、2024/01/01 08:30 等写法 */
-export function normalizeBirthday(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  const m = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
-  if (!m) return '';
-  const [, y, mo, d, h = '0', mi = '0', sec = '0'] = m;
-  const p2 = (n) => String(n).padStart(2, '0');
-  return `${y}/${p2(mo)}/${p2(d)} ${p2(h)}:${p2(mi)}:${p2(sec)}`;
-}
 
 /** 服务端预计算已运行时长，保证禁用 JS 时页脚也不是 0 */
 function runtimeParts(value) {
@@ -43,48 +35,6 @@ function runtimeParts(value) {
   };
 }
 
-/** 5iblog 主题配置默认值（后台可改，存于 option theme:5iblog） */
-export const BLOG_DEFAULTS = {
-  JFavicon: '/usr/themes/5iblog/assets/img/favicon.ico',
-  JLogo: '/usr/themes/5iblog/assets/img/logo.gif',
-  JBirthDay: '',
-  JDocumentTitle: '',
-  JAside_Author_Image: '/usr/themes/5iblog/assets/img/aside_author_image.jpg',
-  JAside_Author_Avatar: '',
-  JAside_Author_Hover: '/usr/themes/5iblog/assets/img/aside-author-hover.gif',
-  JAside_Author_Nick: '',
-  JAside_Author_Link: '#',
-  JAside_Author_Motto: 'https://v1.jinrishici.com/rensheng.txt',
-  JAside_Author_Nav: 'on',
-  JAside_Hot_Num: '5',
-  JAside_Newreply_Status: 'on',
-  JAside_Timelife_Status: 'on',
-  JAside_Flatterer: 'on',
-  JWeather_Status: 'off',
-  JWeather_Mode: 'auto',
-  JWeather_City: '北京',
-  JWeather_Api: 'https://uapis.cn/api/v1/misc/weather?city={city}&lang=zh&extended=true&forecast=true',
-  JWeather_Key: '',
-  JWeather_Days: '5',
-  JCommentStatus: 'on',
-  Progress_Bar: 'on',
-  JIndex_Hot: 'off',
-  JIndex_Carousel_Status: 'off',
-  JIndex_Carousel: '',
-  JIndex_Recommend: '',
-  JIndex_Ad_Status: 'off',
-  JIndex_Ad: '',
-  Pagination_Mode: 'off',
-  JIndex_Notice: '',
-  JList_Animate: 'off',
-  JOverdue: 'off',
-  JNavMaxNum: '6',
-  JFooter_Custom: '',
-  JICP: '',
-  JAssetsURL: '',
-  JAvatarSource: 'weavatar',
-  JStickPosts: '',
-};
 
 function assetsUrl(opts, path) {
   const base = opts.themeAssetsBase || '/usr/themes/5iblog';
@@ -288,10 +238,7 @@ function cssLinks(ctx, extra = []) {
   const bodyText = ctx.post?.text || '';
   const hasMusic = /<(?:blog|joe)-(?:mp3|music|mlist)\b/i.test(bodyText);
   const links = [
-    a('assets/css/5iblog.mode.min.css'),
-    a('assets/css/5iblog.normalize.min.css'),
-    a('assets/css/5iblog.global.min.css'),
-    a('assets/css/5iblog.responsive.min.css'),
+    a('assets/css/5iblog.base.min.css'),
     a('assets/lib/qmsg/qmsg.min.css'),
     a('assets/lib/animate.css@4.1.1/animate.min.css'),
     a('assets/lib/font-awesome@4.7.0/font-awesome.min.css'),
@@ -553,7 +500,7 @@ async function asideBlock(ctx) {
 
   let html = `<aside class="blog_aside">
   <section class="blog_aside__item author" style="--aside-author-hover:url(${authorHoverImage(options)})">
-    <img width="100%" height="120" class="image lazyload" src="${LAZYLOAD}" data-src="${escapeHtml(asideBackground(options))}" alt="博主栏壁纸"  decoding="async" / decoding="async">
+    <img width="100%" height="120" class="image" src="${escapeHtml(asideBackground(options))}" alt="博主栏壁纸" fetchpriority="high" loading="eager" decoding="async" />
     <div class="user">
       <img width="75" height="75" class="avatar lazyload" src="${LAZYLOAD}" data-src="${escapeHtml(options.blog.JAside_Author_Avatar || avatarUrl(owner.mail, SIDEBAR_AVATAR_SIZE, avatarSource))}" alt="博主头像"  decoding="async" / decoding="async">
       <a class="link" href="${escapeHtml(options.blog.JAside_Author_Link)}" target="_blank" rel="noopener noreferrer nofollow">${escapeHtml(options.blog.JAside_Author_Nick || owner.screenName || '博主')}</a>
@@ -1398,8 +1345,10 @@ export async function renderPost(ctx) {
         ${related.length ? `<div class="blog_detail__related">
           <div class="blog_detail__related-title">相关推荐</div>
           <div class="blog_detail__related-content">
-            ${related.map((r) => `<a class="item" href="${permalink(r)}" title="${escapeHtml(r.title)}">
-              <img width="100%" height="120" class="lazyload" src="${LAZYLOAD}" data-src="${escapeHtml(coverUrl(ctx, r))}" alt="${escapeHtml(r.title)}"  decoding="async" / decoding="async">
+            ${related.map((r, idx) => `<a class="item" href="${permalink(r)}" title="${escapeHtml(r.title)}">
+              ${idx === 0
+                ? `<img width="100%" height="120" src="${escapeHtml(coverUrl(ctx, r))}" alt="${escapeHtml(r.title)}" fetchpriority="high" loading="eager" decoding="async" />`
+                : `<img width="100%" height="120" class="lazyload" src="${LAZYLOAD}" data-src="${escapeHtml(coverUrl(ctx, r))}" alt="${escapeHtml(r.title)}"  decoding="async" / decoding="async">`}
               <div class="title">${escapeHtml(r.title)}</div>
             </a>`).join('')}
           </div>
@@ -1415,11 +1364,19 @@ export async function renderPost(ctx) {
   </div>`;
 
   const desc = post.fields?.description || plainExcerpt(post.text, 120);
+  // 仅正文含代码块时才加载 Prism（约 508KB）与复制按钮依赖，普通文章不加载
+  const hasCode = /<pre|<code|```/.test(post.text || '');
+  const postCss = [a('assets/css/5iblog.post.min.css')];
+  const postJs = [a('assets/js/5iblog.post_page.min.js')];
+  if (hasCode) {
+    postCss.unshift(a('assets/lib/prism/prism.min.css'));
+    postJs.unshift(a('assets/lib/clipboard@2.0.11/clipboard.min.js'), a('assets/lib/prism/prism.min.js'));
+  }
   return await layout(ctx, {
     title: `${escapeHtml(post.title)} - ${escapeHtml(ctx.options.title)}`,
     meta: `<meta name="description" content="${escapeHtml(desc)}" />${(post.fields?.keywords || tags.length) ? `<meta name="keywords" content="${escapeHtml(post.fields?.keywords || tags.map((t) => t.name).join(','))}" />` : ''}`,
-    css: [a('assets/lib/prism/prism.min.css'), a('assets/css/5iblog.post.min.css')],
-    js: [a('assets/lib/clipboard@2.0.11/clipboard.min.js'), a('assets/lib/prism/prism.min.js'), a('assets/js/5iblog.post_page.min.js')],
+    css: postCss,
+    js: postJs,
   });
 }
 

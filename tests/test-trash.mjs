@@ -8,8 +8,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KV } from './src/storage/kv.js';
-import { Database } from './src/db.js';
+import { KV } from '../src/storage/kv.js';
+import { Database } from '../src/db.js';
 
 class MockKV {
   constructor() { this.map = new Map(); }

@@ -19,6 +19,7 @@
  */
 import { KV } from './storage/kv.js';
 import { BlobStorage } from './storage/blob.js';
+import { createIndexStore } from './db/index-store.js';
 
 /**
  * 进程内查询缓存：
@@ -27,8 +28,7 @@ import { BlobStorage } from './storage/blob.js';
  * - 写点会主动失效，另有 5 秒 TTL 兜底多实例/外部写入；
  * - 返回浅拷贝，调用方可以安全地 filter/sort 而不污染缓存。
  */
-const INDEX_CACHE = new Map();
-const INDEX_CACHE_TTL = 5000;
+// 索引缓存与失效见 db/index-store.js
 
 /** 索引里存一份纯文本摘要，列表页不必再读正文；旧索引缺失时由列表查询回填 */
 function plainAbstract(text, len = 90) {
@@ -65,6 +65,7 @@ export class Database {
   constructor(kv, blob) {
     this.kv = kv;
     this.blob = blob;
+    this.index = createIndexStore(kv);
   }
 
   /**
@@ -182,18 +183,12 @@ export class Database {
   // ---------- 索引维护 ----------
   /** 读取索引并复用进程内缓存；返回浅拷贝，调用方可安全修改数组结构 */
   async #loadCachedIndex(key) {
-    const now = Date.now();
-    const hit = INDEX_CACHE.get(key);
-    if (hit && now - hit.at < INDEX_CACHE_TTL) return [...hit.data];
-    const data = (await this.kv.getJSON(key)) || [];
-    INDEX_CACHE.set(key, { data, at: now });
-    return [...data];
+    return this.index.load(key);
   }
 
   /** 写入索引后立即失效，保证同进程内读到自己刚写的数据 */
   async #putIndex(key, value) {
-    await this.kv.putJSON(key, value);
-    INDEX_CACHE.delete(key);
+    return this.index.put(key, value);
   }
 
   /** 覆写索引中的一条记录（未命中则忽略），可选按 sortFn 重新排序 */

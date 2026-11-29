@@ -6,8 +6,8 @@
  * 运行：node test-legacy-compat.mjs
  */
 import assert from 'node:assert';
-import { validateBackup, BACKUP_FORMAT } from './src/backup.js';
-import { isEncryptedBackup } from './src/backup-crypto.js';
+import { validateBackup, BACKUP_FORMAT } from '../src/backup.js';
+import { isEncryptedBackup } from '../src/backup-crypto.js';
 
 process.env.LOG_LEVEL ||= 'off';
 
@@ -30,7 +30,7 @@ class MockKV {
 globalThis.BLOG_KV = new MockKV();
 const kv = globalThis.BLOG_KV;
 
-const { default: onRequest } = await import('./src/main.js');
+const { default: onRequest } = await import('../src/main.js');
 const realFetch = globalThis.fetch;
 globalThis.fetch = async () => new Response(JSON.stringify({
   city: '重庆', weather: '晴', temperature: 20, temp_max: 22, temp_min: 15,

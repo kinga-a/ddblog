@@ -43,8 +43,8 @@ await new Promise((resolve) => sink.listen(5399, '127.0.0.1', resolve));
 
 process.env.LOG_SINK_URL = 'http://127.0.0.1:5399/log-ingest';
 
-const { default: onRequest } = await import('./src/main.js');
-const { default: logIngest } = await import('./cloud-functions/log-ingest.js');
+const { default: onRequest } = await import('../src/main.js');
+const { default: logIngest } = await import('../cloud-functions/log-ingest.js');
 
 const results = [];
 const test = async (name, fn) => {

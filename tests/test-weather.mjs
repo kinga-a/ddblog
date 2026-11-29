@@ -6,7 +6,7 @@
  * 运行：node test-weather.mjs
  */
 import assert from 'node:assert';
-import { normalizeWeather, buildWeatherUrl, weatherConfig, getWeather, WEATHER_CACHE_KEY } from './src/weather.js';
+import { normalizeWeather, buildWeatherUrl, weatherConfig, getWeather, WEATHER_CACHE_KEY } from '../src/weather.js';
 
 process.env.LOG_LEVEL ||= 'off';
 
@@ -49,7 +49,7 @@ const sample = {
   ],
 };
 
-const { default: onRequest } = await import('./src/main.js');
+const { default: onRequest } = await import('../src/main.js');
 let cookie = '';
 const fetchCalls = [];
 let fetchMode = 'ok';

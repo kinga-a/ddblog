@@ -21,7 +21,7 @@
  * 因此这里用 minifySyntax / minifyWhitespace 单独开启压缩，保留全部标识符名。
  */
 import { build } from 'esbuild';
-import { mkdirSync, writeFileSync, rmSync, cpSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, cpSync, existsSync } from 'node:fs';
 
 const result = await build({
   entryPoints: ['src/main.js'],
@@ -44,6 +44,19 @@ const result = await build({
   // src/storage/blob.js 里的 await 全部位于 async 函数体内，是安全的。
   external: [],
 });
+
+// 合并首屏基础样式，减少阻塞 CSS 请求数（顺序必须与原 cssLinks 一致）
+const cssDir = 'usr/themes/5iblog/assets/css';
+const baseCssFiles = [
+  '5iblog.mode.min.css',
+  '5iblog.normalize.min.css',
+  '5iblog.global.min.css',
+  '5iblog.responsive.min.css',
+];
+const baseCss = baseCssFiles
+  .map((f) => readFileSync(`${cssDir}/${f}`, 'utf8').replace(/\/\*#\s*sourceMappingURL=[^*]*\*\//g, ''))
+  .join('\n');
+writeFileSync(`${cssDir}/5iblog.base.min.css`, baseCss);
 
 mkdirSync('edge-functions', { recursive: true });
 

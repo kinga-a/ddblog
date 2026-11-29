@@ -28,7 +28,7 @@ const KV = new MockKV();
 // 边缘运行时通过 globalThis 注入 KV binding
 globalThis.BLOG_KV = KV;
 
-const { default: onRequest } = await import('./edge-functions/[[default]].js');
+const { default: onRequest } = await import('../edge-functions/[[default]].js');
 
 // ---- 真实 HTTP 服务器 ----
 let cookie = '';
@@ -175,7 +175,7 @@ await test('HTTP: 跨域 POST 被拒（CSRF）', async () => {
 await test('HTTP: 登录限流生效（真实 HTTP 层）', async () => {
   // v1.7.52 起失败 3 次后需图形验证码，这里用 createCaptcha 拿到答案逐次解题，
   // 保证「真实 HTTP 层」仍能走到锁定分支。
-  const { createCaptcha } = await import('./src/auth/captcha.js');
+  const { createCaptcha } = await import('../src/auth/captcha.js');
   const dbStub = {
     async getOption(n) {
       const v = globalThis.BLOG_KV.map.get(`opt:${n}`);

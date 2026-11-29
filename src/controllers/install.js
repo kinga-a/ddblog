@@ -178,7 +178,7 @@ async function doInstall(ctx) {
   // 默认配置（对应 5iblog options 表）
   for (const [k, v] of Object.entries(defaultOptions(title, description))) await db.setOption(k, v);
   // 5iblog 主题默认配置
-  const { BLOG_DEFAULTS } = await import('../render/theme-5iblog.js');
+  const { BLOG_DEFAULTS } = await import('../render/theme-defaults.js');
   await db.setOption('theme:5iblog', BLOG_DEFAULTS);
 
   // 示例首篇文章

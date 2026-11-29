@@ -23,13 +23,13 @@ import {
   backupFileName,
   BACKUP_FORMAT,
   BACKUP_VERSION,
-} from './src/backup.js';
+} from '../src/backup.js';
 import {
   encryptBackup,
   decryptBackup,
   isEncryptedBackup,
   ENCRYPTED_FORMAT,
-} from './src/backup-crypto.js';
+} from '../src/backup-crypto.js';
 import {
   normalizeConfig,
   safeFileName,
@@ -41,7 +41,7 @@ import {
   getBackup,
   deleteBackup,
   testConnection,
-} from './src/webdav.js';
+} from '../src/webdav.js';
 
 /** 内存 KV + 最小 db 接口 */
 function makeDb(initial = {}) {

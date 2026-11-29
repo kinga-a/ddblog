@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { renderMarkdown } from './src/render/markdown.js';
+import { renderMarkdown } from '../src/render/markdown.js';
 
 /* ---------- 情况一：URL 本身是视频文件 ---------- */
 

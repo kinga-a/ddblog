@@ -159,7 +159,7 @@ export async function handleBlogApi({ db, request, url, user = null, options = {
       return json({ record: false, push: false });
     // 顶栏搜索下拉的联想结果（assets/js/5iblog.search.js 消费）
     case 'search': {
-      const kw = (get('s') || get('keywords') || '').trim();
+      const kw = (get('s') || get('keywords') || '').trim().slice(0, 100);
       if (!kw) return json({ total: 0, data: [] });
       const pageSize = Math.min(Math.max(parseInt(get('pageSize') || String(DEFAULT_SEARCH_SIZE), 10) || DEFAULT_SEARCH_SIZE, 1), SEARCH_MAX_PAGE_SIZE);
       const { items, total } = await db.listContentsIndex({
