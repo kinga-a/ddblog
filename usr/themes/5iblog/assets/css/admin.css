@@ -1820,6 +1820,43 @@ body.auth {
   letter-spacing: .01em;
 }
 
+/* ---------- 登录图形验证码 ---------- */
+.auth .captcha-item { margin-top: 2px; }
+.auth .captcha-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.auth .captcha-visual {
+  display: inline-flex;
+  line-height: 0;
+  border-radius: var(--r-sm, 8px);
+  overflow: hidden;
+  background: #f4f7fb;
+}
+.auth .captcha-visual .captcha-svg { display: block; }
+.auth .captcha-row .captcha-refresh {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-3, #606266);
+  font-size: 12px;
+  box-shadow: none;
+  border-radius: var(--r-sm, 8px);
+}
+.auth .captcha-row .captcha-refresh:hover {
+  background: transparent;
+  border-color: var(--accent, #409eff);
+  color: var(--accent, #409eff);
+}
+.auth .captcha-row .captcha-refresh:disabled { opacity: .55; cursor: default; }
+.auth .captcha-item input[name="captcha"] { letter-spacing: .35em; text-transform: uppercase; }
+
 /* ============================================================
    响应式
    ============================================================ */

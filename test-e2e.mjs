@@ -173,10 +173,23 @@ await test('HTTP: 跨域 POST 被拒（CSRF）', async () => {
 });
 
 await test('HTTP: 登录限流生效（真实 HTTP 层）', async () => {
+  // v1.7.52 起失败 3 次后需图形验证码，这里用 createCaptcha 拿到答案逐次解题，
+  // 保证「真实 HTTP 层」仍能走到锁定分支。
+  const { createCaptcha } = await import('./src/auth/captcha.js');
+  const dbStub = {
+    async getOption(n) {
+      const v = globalThis.BLOG_KV.map.get(`opt:${n}`);
+      return v === undefined ? null : JSON.parse(v);
+    },
+    async setOption(n, v) { globalThis.BLOG_KV.map.set(`opt:${n}`, JSON.stringify(v)); },
+  };
   cookie = '';
   let locked = false;
-  for (let i = 0; i < 7 && !locked; i++) {
-    const r = await post('/admin/login', { name: 'admin', password: 'bad', step: 'password' });
+  for (let i = 0; i < 10 && !locked; i++) {
+    const c = await createCaptcha({}, dbStub);
+    const r = await post('/admin/login', {
+      name: 'admin', password: 'bad', step: 'password', captcha: c.answer, captcha_token: c.token,
+    });
     if (r.text.includes('尝试次数过多')) locked = true;
   }
   assert.ok(locked, '限流未触发');

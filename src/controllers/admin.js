@@ -4,6 +4,7 @@
  *       分类/标签、评论管理、附件上传（Blob）、站点与主题设置、安全设置（TOTP）
  */
 import { verifyPassword, hashPassword, randomHex, passwordNeedsUpgrade } from '../auth/password.js';
+import { createCaptcha, verifyCaptcha, CAPTCHA_AFTER_FAILURES } from '../auth/captcha.js';
 import { currentUser, sessionCookie, clearSessionCookie, sameOrigin } from '../auth/session.js';
 import { CONFIG } from '../config.js';
 import { escapeHtml as esc, plainExcerpt, renderMarkdown } from '../render/markdown.js';
@@ -19,6 +20,7 @@ import {
 } from '../security.js';
 import { mcpClientExample, loadMcpServers, saveMcpServers, mcpTokenFields, sha256Hex } from '../mcp.js';
 import { exportBackup, importBackup, isBackupKey, backupFileName } from '../backup.js';
+import { gzipBytes, gunzipBytes, isGzip } from '../backup-gzip.js';
 import { encryptBackup, decryptBackup, isEncryptedBackup } from '../backup-crypto.js';
 import {
   normalizeConfig,
@@ -30,8 +32,9 @@ import {
 } from '../webdav.js';
 
 /**
- * 登录失败限流 —— 按「用户名 + 客户端 IP」维度计数。
- * 连续失败达到阈值后锁定一段时间，防止在线爆破。
+ * 登录失败限流 —— 按「IP」和「用户名」两个维度分别计数。
+ * 连续失败达到阈值后锁定一段时间，防止在线爆破；
+ * 达到验证码阈值后，登录页开始要求图形验证码。
  */
 const LOGIN_MAX_ATTEMPTS = 5;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
@@ -63,7 +66,7 @@ function loginThrottleKeys(request, name, env) {
   const ip = clientIp(request, env);
   const user = String(name || '').trim().toLowerCase();
   return {
-    ip: `login_fail:${hashKey(`${name || ''}|${ip}`)}`,
+    ip: `login_fail_ip:${hashKey(ip)}`,
     user: `login_fail_user:${hashKey(user)}`,
   };
 }
@@ -84,6 +87,8 @@ async function checkLoginLocked(db, request, name, env) {
   return {
     locked: ipCount >= LOGIN_MAX_ATTEMPTS || userCount >= LOGIN_USER_MAX_ATTEMPTS,
     keys,
+    ipCount,
+    userCount,
   };
 }
 
@@ -169,6 +174,17 @@ export async function handleAdmin(ctx) {
     return redirect(url, '/install');
   }
 
+  // ---- 图形验证码（登录失败后刷新） ----
+  if (sub === 'captcha' && request.method === 'GET') {
+    const captcha = await createCaptcha(ctx.env, db);
+    return new Response(JSON.stringify({ ok: 1, svg: captcha.svg, token: captcha.token }), {
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
   // ---- 登录/登出 ----
   if (sub === 'login') {
     if (request.method === 'POST') {
@@ -176,7 +192,10 @@ export async function handleAdmin(ctx) {
       if (!sameOrigin(request)) return json({ ok: 0, msg: '非法来源' }, 403);
       return doLogin(ctx);
     }
-    return loginPage(ctx);
+    const throttle = await checkLoginLocked(db, request, '', ctx.env);
+    const captcha =
+      throttle.ipCount >= CAPTCHA_AFTER_FAILURES ? await createCaptcha(ctx.env, db) : null;
+    return loginPage(ctx, { captcha });
   }
   if (sub === 'logout') {
     const auth = await currentUser(db, request);
@@ -205,7 +224,7 @@ export async function handleAdmin(ctx) {
 
 /* ==================== 登录 ==================== */
 
-function loginPage(ctx, { error = '', totp = false, pendingToken = '', name = '' } = {}) {
+function loginPage(ctx, { error = '', totp = false, pendingToken = '', name = '', captcha = null } = {}) {
   const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>登录 - ${esc(ctx.options.title)}</title>
   <link rel="stylesheet" href="/usr/themes/5iblog/assets/css/admin.css?v=${CONFIG.VERSION}">
@@ -224,10 +243,18 @@ function loginPage(ctx, { error = '', totp = false, pendingToken = '', name = ''
     </form>` : `<form method="post" action="/admin/login">
       <div class="item"><label for="login-name">用户名</label><input id="login-name" type="text" name="name" value="${esc(name)}" required autofocus></div>
       <div class="item"><label for="login-password">密码</label><input id="login-password" type="password" name="password" required></div>
+      ${captcha ? `<div class="item captcha-item">
+        <label for="login-captcha">验证码</label>
+        <div class="captcha-row"><span class="captcha-visual">${captcha.svg}</span><button type="button" class="captcha-refresh" data-captcha-refresh>换一张</button></div>
+        <input id="login-captcha" type="text" name="captcha" autocomplete="off" maxlength="4" required placeholder="输入图中 4 位字符">
+        <input type="hidden" name="captcha_token" value="${esc(captcha.token)}">
+      </div>` : ''}
       <button type="submit" name="step" value="password">登录</button>
     </form>`}
     <div class="tip">5iblog on EdgeOne · 安全登录</div>
-  </div></body></html>`;
+  </div>
+  <script>(function(){var btn=document.querySelector('[data-captcha-refresh]');if(!btn)return;btn.addEventListener('click',function(){btn.disabled=true;fetch('/admin/captcha',{headers:{'Accept':'application/json'},cache:'no-store'}).then(function(r){return r.json();}).then(function(j){var box=document.querySelector('.captcha-visual');if(box)box.innerHTML=j.svg;var t=document.querySelector('input[name="captcha_token"]');if(t)t.value=j.token;var i=document.querySelector('input[name="captcha"]');if(i){i.value='';i.focus();}}).catch(function(){}).finally(function(){btn.disabled=false;});});})();</script>
+</body></html>`;
   return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
@@ -297,12 +324,28 @@ async function startPasswordLogin(ctx, form) {
     return loginPage(ctx, { error: `尝试次数过多，请 ${mins} 分钟后再试`, name });
   }
 
+  // 连续失败达到阈值后，先过图形验证码，再校验密码
+  const needCaptcha =
+    throttle.ipCount >= CAPTCHA_AFTER_FAILURES || throttle.userCount >= CAPTCHA_AFTER_FAILURES;
+  if (needCaptcha) {
+    const token = String(form.get('captcha_token') || '');
+    const input = String(form.get('captcha') || '');
+    if (!(await verifyCaptcha(env, db, token, input))) {
+      return loginPage(ctx, {
+        error: '验证码错误，请重新输入',
+        name,
+        captcha: await createCaptcha(env, db),
+      });
+    }
+  }
+
   const user = (await db.getUserByName(name)) || (await db.getUserByMail(name));
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
     const n = await recordLoginFailure(db, throttle.keys);
     const left = Math.max(0, LOGIN_MAX_ATTEMPTS - n);
     const extra = left > 0 ? `（还可尝试 ${left} 次）` : '';
-    return loginPage(ctx, { error: `用户名或密码错误${extra}`, name });
+    const captcha = n >= CAPTCHA_AFTER_FAILURES ? await createCaptcha(env, db) : null;
+    return loginPage(ctx, { error: `用户名或密码错误${extra}`, name, captcha });
   }
   // 登录成功，清除失败计数
   await clearLoginFailures(db, throttle.keys);
@@ -2228,6 +2271,7 @@ async function backupPage(ctx) {
       <div class="row">
         <div class="item"><label>加密密码（可选）</label><input type="password" name="password" autocomplete="new-password" placeholder="至少 6 位；留空导出未加密 JSON"></div>
       </div>
+      <div class="item"><label class="check-inline"><input type="checkbox" name="compress" value="1" checked> gzip 压缩（推荐，备份更小、导入更快）</label></div>
       <div class="form-actions form-actions--start">
         <button class="btn primary" type="submit">下载备份文件</button>
       </div>
@@ -2240,7 +2284,7 @@ async function backupPage(ctx) {
     <form method="post" action="/admin/backup" enctype="multipart/form-data" data-backup-import>
       <input type="hidden" name="op" value="import">
       <div class="row">
-        <div class="item"><label>备份文件（.json，≤ 900KB）</label><input type="file" name="file" accept=".json,application/json" required></div>
+        <div class="item"><label>备份文件（.json / .json.gz，≤ 950KB）</label><input type="file" name="file" accept=".json,.json.gz,.gz,application/json,application/gzip" required></div>
         <div class="item"><label>恢复方式</label><select name="mode">
           <option value="merge">合并：覆盖同名数据，保留其它内容</option>
           <option value="replace">覆盖：先写入新数据，成功后再清理旧内容</option>
@@ -2250,7 +2294,7 @@ async function backupPage(ctx) {
       <div class="item"><label>备份密码（加密备份必填）</label><input type="password" name="password" autocomplete="off" placeholder="未加密备份可留空"></div>
       <div class="item"><label class="check-inline"><input type="checkbox" name="confirm" value="1" required> 我已知晓恢复会修改现有数据</label></div>
       <button class="btn primary" type="submit">开始恢复</button>
-      <p class="hint">超过 900KB 的备份请使用 WebDAV 恢复，边缘函数请求体上限为 1MB。恢复失败会尽量回滚，不会先清空现有数据。</p>
+      <p class="hint">推荐导出时勾选 gzip；压缩后仍超过 950KB 请使用 WebDAV 恢复。恢复失败会尽量回滚，不会先清空现有数据。</p>
     </form>
     <script>
       (function () {
@@ -2336,14 +2380,22 @@ async function backupPage(ctx) {
           lock(true);
           setStatus(mask, '正在读取备份文件…');
 
-          file.text().then(function (text) {
-            setStatus(mask, '正在上传并写入数据…');
-            return fetch('/admin/backup', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-              body: JSON.stringify({ op: 'import', data: text, password: password, mode: mode, confirm: confirmed ? '1' : '0' }),
-            });
+          if (file.size > 950 * 1024) {
+            showError(mask, '文件超过 950KB，请使用 WebDAV 恢复或先导出 gzip 压缩备份');
+            return;
+          }
+          var fd = new FormData();
+          fd.append('op', 'import');
+          fd.append('file', file);
+          fd.append('password', password);
+          fd.append('mode', mode);
+          fd.append('confirm', confirmed ? '1' : '0');
+          setStatus(mask, '正在上传并写入数据…');
+          fetch('/admin/backup', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'fetch' },
+            body: fd,
           }).then(function (res) {
             if (!res.ok) throw new Error('HTTP ' + res.status);
             var url = res.url || '/admin/backup';
@@ -2428,7 +2480,23 @@ async function backupAction(ctx) {
     });
     const password = String(form.get('password') || '');
     const payload = password ? await encryptBackup(backup, password) : backup;
-    return new Response(JSON.stringify(payload, null, 2), {
+    const text = JSON.stringify(payload, null, 2);
+    const compress = String(form.get('compress') || '') === '1';
+    if (compress) {
+      try {
+        const gz = await gzipBytes(new TextEncoder().encode(text));
+        return new Response(gz, {
+          headers: {
+            'Content-Type': 'application/gzip',
+            'Content-Disposition': `attachment; filename="${backupFileName().replace(/\.json$/, '.json.gz')}"`,
+            'Cache-Control': 'no-store',
+          },
+        });
+      } catch {
+        // 运行时不支持 gzip 时回退明文 JSON，不影响导出
+      }
+    }
+    return new Response(text, {
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Disposition': `attachment; filename="${backupFileName()}"`,
@@ -2453,13 +2521,20 @@ async function backupAction(ctx) {
       } else {
         const file = form.get('file');
         if (!file || typeof file === 'string') return fail('请选择备份文件');
-        if (file.size > 900 * 1024) return fail('文件超过 900KB，请使用 WebDAV 恢复');
-        raw = await file.text();
+        if (file.size > 950 * 1024) return fail('文件超过 950KB，请使用 WebDAV 恢复');
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        try {
+          raw = isGzip(bytes)
+            ? new TextDecoder().decode(await gunzipBytes(bytes))
+            : new TextDecoder().decode(bytes);
+        } catch {
+          return fail('备份解压失败，请确认是有效的 .json.gz 文件');
+        }
         password = String(form.get('password') || '');
         mode = form.get('mode') === 'replace' ? 'replace' : 'merge';
         confirm = form.get('confirm');
       }
-      if (raw.length > 900 * 1024) return fail('文件超过 900KB，请使用 WebDAV 恢复');
+      if (raw.length > 40 * 1024 * 1024) return fail('备份解压后超过 40MB，请使用 WebDAV 恢复');
       if (!(confirm === true || confirm === '1' || confirm === 'true')) return fail('请先勾选确认');
       let obj;
       try {

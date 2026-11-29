@@ -163,6 +163,21 @@ await test('[安全] 评论内容 XSS 转义', async () => {
 });
 
 await test('[安全] 登录失败限流：连续错误后锁定', async () => {
+  // v1.7.52 起：失败 3 次后先过图形验证码再校验密码（答案不落 KV，由 HMAC token 承载）。
+  // 这里直接调用 createCaptcha 取得答案，模拟真实用户逐次解题，验证锁定链路依然有效。
+  const { createCaptcha } = await import('./src/auth/captcha.js');
+  const dbStub = {
+    async getOption(n) {
+      const v = globalThis.BLOG_KV.map.get(`opt:${n}`);
+      return v === undefined ? null : JSON.parse(v);
+    },
+    async setOption(n, v) { globalThis.BLOG_KV.map.set(`opt:${n}`, JSON.stringify(v)); },
+  };
+  const solve = async () => {
+    const c = await createCaptcha({}, dbStub);
+    return { captcha: c.answer, captcha_token: c.token };
+  };
+
   // 先退出登录态
   const saved = cookie;
   cookie = '';
@@ -172,19 +187,32 @@ await test('[安全] 登录失败限流：连续错误后锁定', async () => {
   // 退出并连续爆破
   cookie = '';
   const errs = [];
-  for (let i = 0; i < 7; i++) {
-    const r = await call('POST', '/admin/login', { form: { name: 'admin', password: 'wrongpass', step: 'password' } });
+  for (let i = 0; i < 10; i++) {
+    const cap = await solve();
+    const r = await call('POST', '/admin/login', {
+      form: { name: 'admin', password: 'wrongpass', step: 'password', ...cap },
+    });
     const t = await r.text();
     errs.push(t.includes('尝试次数过多') ? 'LOCKED' : 'fail');
+    if (errs.at(-1) === 'LOCKED') break;
   }
-  console.log(`    → 7 次错误尝试: ${errs.join(',')}`);
+  console.log(`    → 爆破尝试序列: ${errs.join(',')}`);
   assert.ok(errs.includes('LOCKED'), '连续爆破未触发锁定');
 
-  // 锁定后即使密码正确也应被拒
-  const ok = await call('POST', '/admin/login', { form: { name: 'admin', password: 'password123', step: 'password' } });
+  // 锁定后即使密码正确（且验证码正确）也应被拒
+  const cap = await solve();
+  const ok = await call('POST', '/admin/login', {
+    form: { name: 'admin', password: 'password123', step: 'password', ...cap },
+  });
   const okText = await ok.text();
   console.log(`    → 锁定后用正确密码: ${okText.includes('尝试次数过多') ? '已拒绝 ✓' : '未被拒绝'}`);
   assert.ok(okText.includes('尝试次数过多'), '锁定状态下正确密码仍可登录！');
+
+  // 顺带验证验证码网关：缺验证码时空有正确密码也进不去（仅当处于失败阈值之后）
+  const gate = await call('POST', '/admin/login', {
+    form: { name: 'admin', password: 'password123', step: 'password' },
+  });
+  assert.notEqual(gate.status, 302, '缺验证码不应直接登录成功');
 });
 
 console.log('\n========== 安全/健壮性探测 ==========');
