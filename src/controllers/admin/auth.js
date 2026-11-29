@@ -1,14 +1,14 @@
 import { CONFIG } from '../../config.js';
 import { escapeHtml as esc } from '../../render/markdown.js';
 import { createCaptcha, verifyCaptcha, CAPTCHA_AFTER_FAILURES } from '../../auth/captcha.js';
-import { verifyPassword, hashPassword, passwordNeedsUpgrade } from '../../auth/password.js';
+import { verifyPassword } from '../../auth/password.js';
 import { sessionCookie } from '../../auth/session.js';
 import { verifyTotpCounter } from '../../auth/totp.js';
 import { checkLoginLocked, recordLoginFailure, clearLoginFailures, LOGIN_MAX_ATTEMPTS, LOGIN_LOCK_MS, PENDING_TOTP_TTL_MS } from './shared.js';
 
 export async function loginSuccess(db, user) {
   const token = await db.createSession(user.uid, CONFIG.SESSION_TTL);
-  await db.updateUser(user.uid, { logged: Math.floor(Date.now() / 1000) });
+  try { await db.updateUser(user.uid, { logged: Math.floor(Date.now() / 1000) }); } catch { /* 记录登录时间失败不阻断登录 */ }
   return new Response(null, {
     status: 302,
     headers: { Location: '/admin', 'Set-Cookie': sessionCookie(token) },
@@ -138,13 +138,8 @@ export async function startPasswordLogin(ctx, form) {
   }
   // 登录成功，清除失败计数
   await clearLoginFailures(db, throttle.keys);
-  // 密码哈希迭代数升级：旧哈希（如 10 万次）验证通过后用本次明文重哈希到现行标准，
-  // 用户无感；升级失败不阻断登录。
-  if (passwordNeedsUpgrade(user.passwordHash)) {
-    try {
-      await db.updateUser(user.uid, { passwordHash: await hashPassword(password) });
-    } catch { /* 下次登录再试 */ }
-  }
+  // EdgeOne Functions CPU 上限 200ms：登录请求内不再同步重哈希升级密码（二次 PBKDF2 会导致 500）。
+  // 改密码/后台设置时会用当前迭代数重新哈希，登录只做一次 verify。
   if (user.totpEnabled && user.totpSecret) {
     // 进入 TOTP 二次验证
     const { randomHex } = await import('../../auth/password.js');

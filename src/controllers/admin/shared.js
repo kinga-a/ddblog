@@ -38,8 +38,8 @@ export async function checkLoginLocked(db, request, name, env) {
     db.kv.getJSON(keys.ip),
     db.kv.getJSON(keys.user),
   ]);
-  if (ipRec && throttleExpired(ipRec)) await db.kv.delete(keys.ip);
-  if (userRec && throttleExpired(userRec)) await db.kv.delete(keys.user);
+  try { if (ipRec && throttleExpired(ipRec)) await db.kv.delete(keys.ip); } catch { /* ignore */ }
+  try { if (userRec && throttleExpired(userRec)) await db.kv.delete(keys.user); } catch { /* ignore */ }
   const ipCount = throttleExpired(ipRec) ? 0 : Number(ipRec.count) || 0;
   const userCount = throttleExpired(userRec) ? 0 : Number(userRec.count) || 0;
   return {
@@ -71,7 +71,10 @@ export async function recordLoginFailure(db, keys) {
 }
 
 export async function clearLoginFailures(db, keys) {
-  await Promise.all([db.kv.delete(keys.ip), db.kv.delete(keys.user)]);
+  // EdgeOne KV 删除偶发 system_error_111；用写 0 代替删除，失败也不阻断登录
+  await Promise.all(Object.values(keys).map(async (key) => {
+    try { await db.kv.putJSON(key, { count: 0, at: 0 }); } catch { /* ignore */ }
+  }));
 }
 
 export function redirect(url, path, query = {}) {
