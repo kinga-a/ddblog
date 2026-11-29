@@ -163,9 +163,23 @@ document.addEventListener('DOMContentLoaded', () => {
 			activeLine.css({ left: activeItem.position().left, width: activeItem.width() });
 		};
 
+		const LOADER_HTML = '<div class="blog-dot-wave" aria-hidden="true"><div class="blog-dot-wave__dot"></div><div class="blog-dot-wave__dot"></div><div class="blog-dot-wave__dot"></div><div class="blog-dot-wave__dot"></div></div>';
+
 		const pushDom = () => {
 			return new Promise((resolve) => {
-				$('.blog_load').attr('loading', true).text('加载中…');
+				// 接口本地/边缘常常几十毫秒就返回，加载动画会一闪而过。
+				// 保证 loading 至少展示 420ms，PC 端也能看到完整 loader。
+				const MIN_LOADING_MS = 420;
+				const startedAt = Date.now();
+				const finish = (after) => {
+					const wait = Math.max(0, MIN_LOADING_MS - (Date.now() - startedAt));
+					setTimeout(() => {
+						$('.blog_load').removeAttr('loading').text('查看更多').hide();
+						$('.blog_index__list .blog_list__loading').hide();
+						resolve(after ? after() : false);
+					}, wait);
+				};
+				$('.blog_load').attr('loading', true).html(LOADER_HTML);
 				$('.blog_index__list .blog_list__loading').show();
 				$.ajax({
 					url: Blog.BASE_API,
@@ -173,23 +187,22 @@ document.addEventListener('DOMContentLoaded', () => {
 					dataType: 'json',
 					data: { routeType: 'publish_list', page: queryData.page, pageSize: queryData.pageSize, type: queryData.type },
 					success(res) {
-						$('.blog_load').removeAttr('loading').text('查看更多').hide();
-						$('.blog_index__list .blog_list__loading').hide();
-						if (!res.data || res.data.length === 0) { resolve(false); return; }
-						// 新追加的条目逐个淡入上浮（类与关键帧在 5iblog.layout.css）
-						const $list = $('.blog_index__list .blog_list');
-						const prevCount = $list.children().length;
-						res.data.forEach(_ => $list.append(getListMode(_)));
-						$list.children().slice(prevCount).each(function (i) {
-							this.style.animationDelay = (Math.min(i, 8) * 60) + 'ms';
-							this.classList.add('blog-item-enter');
+						if (!res.data || res.data.length === 0) { finish(false); return; }
+						const items = res.data;
+						finish(() => {
+							// 新追加的条目逐个淡入上浮（类与关键帧在 5iblog.layout.css）
+							const $list = $('.blog_index__list .blog_list');
+							const prevCount = $list.children().length;
+							items.forEach(_ => $list.append(getListMode(_)));
+							$list.children().slice(prevCount).each(function (i) {
+								this.style.animationDelay = (Math.min(i, 8) * 60) + 'ms';
+								this.classList.add('blog-item-enter');
+							});
+							return true;
 						});
-						resolve(true);
 					},
 					error() {
-						$('.blog_load').removeAttr('loading').text('查看更多').hide();
-						$('.blog_index__list .blog_list__loading').hide();
-						resolve(false);
+						finish(false);
 					}
 				});
 			});

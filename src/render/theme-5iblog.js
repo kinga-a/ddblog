@@ -1284,11 +1284,10 @@ export async function renderIndex(ctx) {
     indexCss.unshift(a('assets/lib/swiper@5.4.5/swiper.min.css'));
     indexJs.unshift(a('assets/lib/swiper@5.4.5/swiper.min.js'));
   }
-  const canonical = page > 1 ? `${ctx.siteUrl}/page/${page}/` : `${ctx.siteUrl}/`;
   const robots = page > 1 ? '<meta name="robots" content="noindex, follow">' : '';
   return await layout(ctx, {
     title: `${escapeHtml(ctx.options.title)} - ${escapeHtml(ctx.options.description || '')}`,
-    meta: `<link rel="canonical" href="${escapeHtml(canonical)}">${robots}`,
+    meta: robots,
     css: indexCss,
     js: indexJs,
   });

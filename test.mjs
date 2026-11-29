@@ -1513,7 +1513,7 @@ await test('分页链接是路径式，且真能翻到第 2 页', async () => {
   assert.ok(offHtml.includes('blog_index__page-hint'), '查看更多模式的 /page/2/ 应显示第 2 页提示');
   assert.ok(!offHtml.includes('blog_pagination'), '查看更多模式不应混排数字分页');
   assert.ok(
-    /<link rel="canonical" href="https:\/\/blog\.example\.com\/page\/2\/">/.test(offHtml),
+    /<link rel="canonical" href="https:\/\/blog\.example\.com\/page\/2\/"\s*\/>/.test(offHtml),
     '分页页 canonical 应指向自身'
   );
   assert.ok(offHtml.includes('<meta name="robots" content="noindex, follow">'), '分页页应 noindex,follow');
@@ -1538,7 +1538,7 @@ await test('分页深链：/page/1/ 301 回首页，超出总页数 404', async 
 
 await test('首页 canonical 指向站点根且不加 noindex', async () => {
   const home = await (await call('GET', '/')).text();
-  assert.ok(/<link rel="canonical" href="https:\/\/blog\.example\.com\/">/.test(home), '首页 canonical 应指向根');
+  assert.ok(/<link rel="canonical" href="https:\/\/blog\.example\.com\/"\s*\/>/.test(home), '首页 canonical 应指向根');
   assert.ok(!home.includes('content="noindex, follow"'), '首页不应 noindex');
 });
 

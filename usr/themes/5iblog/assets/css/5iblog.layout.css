@@ -643,7 +643,7 @@
   .blog_footer__above {
     width: 100%;
     align-items: center;
-    gap: 4px;
+gap: 6px;
     font-size: 12px;
     text-align: center;
   }
@@ -1080,34 +1080,67 @@ html body .blog_wall__text { overflow-wrap: anywhere; }
 html body .blog_load { transition: transform .15s ease, box-shadow .25s ease, opacity .25s ease; }
 html body .blog_load:hover { transform: translateY(-1px); }
 html body .blog_load:active { transform: scale(.97); }
+/* ================================================================
+ * 「查看更多」加载动画
+ * From Uiverse.io by dovatgabriel - https://uiverse.io/dovatgabriel/unlucky-stingray-83
+ * MIT License, Copyright (c) dovatgabriel (Gabriel)
+ * 类名已加 blog-dot-wave 前缀，避免与主题现有样式冲突。
+ * ================================================================ */
 html body .blog_load[loading] {
-  opacity: .78;
+  opacity: .9;
   pointer-events: none;
-  /* 胶囊尺寸不变（120×32）：加载内容压缩成单行，绝不换行溢出到胶囊外 */
-  white-space: nowrap;
-  overflow: hidden;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 0;
+  transition: none;
 }
-html body .blog_load[loading]::before {
-  content: "";
-  display: inline-block;
-  width: 10px; height: 10px;
-  margin-right: 6px;
-  border: 2px solid currentColor;
-  border-top-color: transparent;
+html body .blog_load[loading]::before { content: none; }
+
+.blog-dot-wave {
+  --uib-size: 40px;
+  --uib-speed: 0.6s;
+  --uib-color: var(--theme, #0d0909);
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--uib-size);
+  height: calc(var(--uib-size) * 0.17);
+  padding-top: calc(var(--uib-size) * 0.34);
+  box-sizing: content-box;
+  line-height: 0;
+}
+.blog-dot-wave__dot {
+  flex-shrink: 0;
+  width: calc(var(--uib-size) * 0.17);
+  height: calc(var(--uib-size) * 0.17);
   border-radius: 50%;
-  vertical-align: -1px;
-  animation: blog-load-spin .7s linear infinite;
+  background-color: var(--uib-color);
+  will-change: transform;
 }
-@keyframes blog-load-spin { to { transform: rotate(360deg); } }
+.blog-dot-wave__dot:nth-child(1) { animation: blog-dot-wave-jump var(--uib-speed) ease-in-out calc(var(--uib-speed) * -0.45) infinite; }
+.blog-dot-wave__dot:nth-child(2) { animation: blog-dot-wave-jump var(--uib-speed) ease-in-out calc(var(--uib-speed) * -0.3) infinite; }
+.blog-dot-wave__dot:nth-child(3) { animation: blog-dot-wave-jump var(--uib-speed) ease-in-out calc(var(--uib-speed) * -0.15) infinite; }
+.blog-dot-wave__dot:nth-child(4) { animation: blog-dot-wave-jump var(--uib-speed) ease-in-out infinite; }
+@keyframes blog-dot-wave-jump {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-200%); }
+}
+@keyframes blog-dot-wave-pulse {
+  0%, 100% { opacity: .45; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .blog-dot-wave__dot { animation: none; }
+  .blog-dot-wave { animation: blog-dot-wave-pulse 1.2s ease-in-out infinite; }
+}
+
 html body .blog_list .blog-item-enter { animation: blog-item-in .45s ease both; }
 @keyframes blog-item-in {
   from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  html body .blog_list .blog-item-enter,
-  html body .blog_load[loading]::before { animation: none; }
 }
 
 /* ================================================================
