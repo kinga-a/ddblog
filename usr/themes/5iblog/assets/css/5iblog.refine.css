@@ -1080,3 +1080,89 @@ html.theme-transition body * {
   html.theme-transition * { transition: none !important; }
   @view-transition { navigation: none; }
 }
+
+/* ---------- 10. 文章分享：二维码弹窗 ---------- */
+html body .blog_detail__qr-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+html body .blog_detail__qr-modal[hidden] { display: none; }
+html body .blog_detail__qr-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(18, 18, 24, .55);
+  backdrop-filter: blur(2px);
+}
+html body .blog_detail__qr-dialog {
+  position: relative;
+  z-index: 1;
+  background: #fff;
+  color: #333;
+  border: 1px solid rgba(0, 0, 0, .06);
+  border-radius: 16px;
+  padding: 12px 12px 10px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .28);
+  animation: qr-pop .18s ease-out both;
+}
+/* 关闭按钮已移除：点遮罩/空白处关闭二维码弹窗 */
+html body .blog_detail__qr-dialog .qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 10px;
+  background: #fff;
+}
+html body .blog_detail__qr-dialog .qr-card svg {
+  width: 180px;
+  height: 180px;
+  display: block;
+}
+html body .blog_detail__qr-dialog .qr-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #606266;
+}
+html.qr-modal-open,
+html.qr-modal-open body { overflow: hidden; }
+@keyframes qr-pop {
+  from { opacity: 0; transform: scale(.94) translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+html body .blog_detail__operate-share .reach .qr-share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  line-height: 0;
+}
+html body .blog_detail__operate-share .reach .qr-share svg {
+  width: 26px;
+  height: 26px;
+}
+@media (max-width: 700px) {
+  /* 关闭按钮已移除 */
+  html body .blog_detail__qr-dialog .qr-card svg {
+    width: 150px;
+    height: 150px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html body .blog_detail__qr-dialog { animation: none; }
+}
+
+/* 分享面板内四个图标统一 30×30；hover 放大只留给主分享按钮，避免二维码被放大 */
+html body .blog_detail__operate-share .reach svg,
+html body .blog_detail__operate-share .reach svg:hover {
+  transform: none !important;
+}
+html body .blog_detail__operate-share .reach .qr-share {
+  touch-action: manipulation;
+}

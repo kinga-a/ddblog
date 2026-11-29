@@ -67,6 +67,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const shares = Array.prototype.slice.call(
       document.querySelectorAll(".blog_detail__operate-share")
     );
+    let activeQr = null;
+    const closeQr = () => {
+      if (!activeQr) return;
+      activeQr.hidden = true;
+      activeQr = null;
+      document.documentElement.classList.remove("qr-modal-open");
+    };
     shares.forEach((share) => {
       const svg = share.querySelector(":scope > svg");
       if (!svg) return;
@@ -75,9 +82,45 @@ document.addEventListener("DOMContentLoaded", () => {
         e.stopPropagation();
         share.classList.toggle("active");
       });
+      const qrBtn = share.querySelector(".qr-share");
+      if (qrBtn) {
+        const panel = document.getElementById(qrBtn.getAttribute("data-qr-target"));
+        if (panel) {
+          let lastQrTouch = 0;
+          const openQr = (e) => {
+            if (e) { e.preventDefault(); e.stopPropagation(); }
+            const now = Date.now();
+            if (now - lastQrTouch < 450) return;
+            lastQrTouch = now;
+            closeQr();
+            activeQr = panel;
+            panel.hidden = false;
+            document.documentElement.classList.add("qr-modal-open");
+            share.classList.remove("active");
+          };
+          qrBtn.addEventListener("click", openQr);
+          qrBtn.addEventListener("touchend", openQr, { passive: false });
+          panel.querySelectorAll("[data-qr-close]").forEach((el) => {
+            el.addEventListener("click", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              closeQr();
+            });
+          });
+          panel.addEventListener("click", (e) => {
+            if (e.target === panel) {
+              e.stopPropagation();
+              closeQr();
+            }
+          });
+        }
+      }
     });
     document.addEventListener("click", () => {
       shares.forEach((s) => s.classList.remove("active"));
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeQr();
     });
   }
 

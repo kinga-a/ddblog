@@ -71,7 +71,7 @@ export async function handleFrontend(ctx) {
   if (!snapEligible(ctx)) return handleFrontendInner(ctx);
   const { db, url } = ctx;
   const ver = (await db.kv.getJSON('snap:ver')) || 1;
-  const key = `snap:${ver}:${url.pathname}${url.search}`;
+  const key = `snap:${CONFIG.VERSION}:${ver}:${url.pathname}${url.search}`;
   const hit = await db.kv.getJSON(key).catch(() => null);
   if (hit && typeof hit.t === 'number' && Date.now() - hit.t < SNAP_TTL_MS && typeof hit.body === 'string') {
     return html(hit.body);

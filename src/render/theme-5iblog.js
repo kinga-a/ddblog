@@ -7,6 +7,7 @@ export { BLOG_DEFAULTS, normalizeBirthday };
 import { renderMarkdown, escapeHtml, plainExcerpt } from './markdown.js';
 import { pageNav, avatarUrl, formatDate, thumbnail, parseStickIds } from './html.js';
 import { CONFIG } from '../config.js';
+import qrcode from 'qrcode-generator';
 
 const LAZYLOAD = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 /** 侧栏/搜索联想默认热门文章数 */
@@ -714,6 +715,20 @@ const SHARE_ICONS = {
                 </svg>`,
 };
 
+const SHARE_QR_ICON = `<svg class="icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#6D5DD3" stroke-width="2" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="3" width="6" height="6" rx="1" /><rect x="15" y="3" width="6" height="6" rx="1" /><rect x="3" y="15" width="6" height="6" rx="1" /><path d="M15 15h3v3h-3zM19 19h2v2h-2zM15 19h2v2h-2z" fill="#6D5DD3" stroke="none" /></svg>`;
+
+/** 生成当前文章绝对 URL 的二维码 SVG；失败时返回空串，不输出按钮 */
+function shareQrSvg(text) {
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true, alt: '文章二维码' });
+  } catch {
+    return '';
+  }
+}
+
 function operateBlock(ctx, post, tags) {
   const enc = encodeURIComponent;
   const url = `${ctx.siteUrl}${permalink(post)}`;
@@ -721,6 +736,7 @@ function operateBlock(ctx, post, tags) {
   // 分享平台的封面图只吃绝对地址，主题自带的占位缩略图（相对路径）就不传了
   const thumb = thumbnail(post, assetsUrl(ctx.options, 'assets'));
   const pic = /^https?:\/\//.test(thumb) ? enc(thumb) : '';
+  const qr = shareQrSvg(url);
 
   const tagsHtml = tags.length
     ? tags.map((t) => `<a href="${t.permalink}" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</a>`).join('')
@@ -737,9 +753,15 @@ function operateBlock(ctx, post, tags) {
       ${item(`https://connect.qq.com/widget/shareqq/index.html?url=${enc(url)}&title=${enc(title)}${pic ? `&pics=${pic}` : ''}`, '分享到QQ', SHARE_ICONS.qq)}
       ${item(`https://sns.qzone.qq.com/cgi-bin/qzshare/cgi_qzshare_onekey?url=${enc(url)}&sharesource=qzone&title=${enc(title)}${pic ? `&pics=${pic}` : ''}`, '分享到QQ空间', SHARE_ICONS.qzone)}
       ${item(`http://service.weibo.com/share/share.php?sharesource=weibo&title=${enc(`分享：${title}，原文链接：${url}`)}${pic ? `&pic=${pic}` : ''}`, '分享到新浪微博', SHARE_ICONS.weibo)}
+      ${qr ? `<a href="javascript:;" class="qr-share" title="二维码" data-qr-target="blog-detail-qr">${SHARE_QR_ICON}</a>` : ''}
     </div>
   </div>
-</div>`;
+</div>${qr ? `<div class="blog_detail__qr-modal" id="blog-detail-qr" hidden>
+  <div class="blog_detail__qr-mask" data-qr-close></div>
+  <div class="blog_detail__qr-dialog" role="dialog" aria-modal="true" aria-label="文章二维码">
+    <div class="qr-card">${qr}<p>扫码阅读本文</p></div>
+  </div>
+</div>` : ''}`;
 }
 
 export function permalink(content) {
