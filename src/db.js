@@ -62,9 +62,11 @@ function extractCover(row) {
 }
 
 export class Database {
-  constructor(kv, blob) {
+  constructor(kv, blob, storageMode = 'kv') {
     this.kv = kv;
     this.blob = blob;
+    // 存储后端标识：EdgeOne 用 KV + Blob，本地/容器用 SQLite + 本地文件
+    this.storageMode = storageMode === 'sqlite' ? 'sqlite' : 'kv';
     this.index = createIndexStore(kv);
   }
 

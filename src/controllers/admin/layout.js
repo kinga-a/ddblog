@@ -286,12 +286,41 @@ export function adminLayout(ctx, { title, active = '', body = '' }) {
       var btn=form.querySelector('button[type="submit"]:not([disabled])');
       if(btn){btn.classList.add('is-loading');btn.disabled=true;}
     }
-    // 普通表单统一加载态；确认弹窗与压缩上传表单自行处理，避免取消确认后按钮被锁
+    // 下载型表单（导出备份）：点击后按钮转圈，文件保存到本地后立即复位。
+    // 直接提交不会触发页面跳转，全局 loading 会永远停在转圈状态。
+    function startDownload(form){
+      var btn=form.querySelector('button[type="submit"]');
+      var reset=function(){ if(btn){btn.classList.remove('is-loading');btn.disabled=false;} };
+      if(btn){btn.classList.add('is-loading');btn.disabled=true;}
+      fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin'})
+        .then(function(res){
+          if(!res.ok) throw new Error('HTTP '+res.status);
+          var cd=res.headers.get('Content-Disposition')||'';
+          var m=cd.match(/filename="?([^";]+)"?/);
+          var name=m?m[1]:'5iblog-backup.json';
+          return res.blob().then(function(blob){return {blob:blob,name:name};});
+        })
+        .then(function(r){
+          var url=URL.createObjectURL(r.blob);
+          var a=document.createElement('a');
+          a.href=url; a.download=r.name; a.style.display='none';
+          document.body.appendChild(a); a.click();
+          setTimeout(function(){a.remove();URL.revokeObjectURL(url);},1500);
+          showToast('ok','备份已开始下载');
+        })
+        .catch(function(err){
+          showToast('err','导出失败：'+(err&&err.message?err.message:'请重试'));
+        })
+        .finally(reset);
+    }
+    // 普通表单统一加载态；确认弹窗、压缩上传与文件下载表单自行处理，
+    // 避免取消确认或下载完成后按钮一直转圈
     document.addEventListener('submit',function(e){
       var form=e.target;
       if(!form||form.tagName!=='FORM') return;
       if(e.defaultPrevented||form.dataset.loading) return;
-      if(form.hasAttribute('data-confirm')||form.hasAttribute('data-compress-upload')) return;
+      if(form.hasAttribute('data-download')){ e.preventDefault(); startDownload(form); return; }
+      if(form.hasAttribute('data-confirm')||form.hasAttribute('data-compress-upload')||form.hasAttribute('data-no-loading')) return;
       form.dataset.loading='1';
       setTimeout(function(){markFormLoading(form);},0);
     });

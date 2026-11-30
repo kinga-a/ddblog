@@ -1,12 +1,12 @@
 /**
- * 主题「座右铭」的取值、延后加载与回退行为测试。
+ * 主题「座右铭」的取值与回退行为测试。
  *
  * 5iblog.global.js 是整包上线的第三方脚本，直接跑会拉进来一大堆 DOM 依赖。
- * 这里只把座右铭那一段代码块原样抠出来，注入桩 $、Blog、setTimeout 后执行——
+ * 这里只把座右铭那一段代码块原样抠出来，注入桩 $ 和 Blog 后执行——
  * 验的是真实分支行为，不是源码里有没有某个字符串。
  *
- * v1.9.3 起：接口地址先立即显示默认文案，把诗词 XHR 延后 1.2 秒（超时 1.5 秒），
- * 因此断言需配合“手动触发定时器”来验最终状态。
+ * v1.9.17 起：接口地址不再先显示默认文案（避免“默认文案闪一下再变诗词”），
+ * 改为立即请求、请求期间保持空白，只有失败/超时才回退默认文案。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,72 +34,61 @@ function mottoBlock() {
 }
 
 /**
- * 跑一次座右铭逻辑，返回 {painted, timers}。
- * timers 里是延迟任务，调用 flush() 会按注册顺序立即执行，模拟“首屏 1.2 秒后”。
+ * 跑一次座右铭逻辑。
+ * @param motto 设置页里填的值
+ * @param ajax  $.ajax 的替身，负责记录 opts 并可按需触发 success/error
+ * @returns {{painted: string[], opts: object|null}}
  */
 function run(motto, ajax) {
   const painted = [];
-  const timers = [];
   const $ = () => ({ html: (t) => painted.push(t) });
-  $.ajax = ajax;
-  const setTimeoutStub = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
-  new Function('$', 'Blog', 'setTimeout', mottoBlock())($, { MOTTO: motto }, setTimeoutStub);
-  const flush = () => { timers.forEach((t) => t.fn()); };
-  return { painted, timers, flush };
+  let opts = null;
+  $.ajax = (o) => { opts = o; if (ajax) ajax(o); };
+  new Function('$', 'Blog', mottoBlock())($, { MOTTO: motto });
+  return { painted, opts };
 }
 
-const okAjax = (res) => (_opts) => _opts.success(res);
-
 test('纯文字格言直接显示，不发请求', () => {
-  let called = false;
-  const { painted, timers } = run('随便一句', () => { called = true; });
+  const { painted, opts } = run('随便一句');
   assert.deepEqual(painted, ['随便一句']);
-  assert.equal(called, false, '不含 http 的格言不该走 ajax');
-  assert.equal(timers.length, 0, '纯文字不应注册延迟任务');
+  assert.equal(opts, null, '不含 http 的格言不该走 ajax');
 });
 
 test('未设置格言时用默认文案', () => {
-  assert.deepEqual(run('', () => { throw new Error('不该发请求'); }).painted, [DEFAULT_MOTTO]);
-  assert.deepEqual(run(undefined, () => { throw new Error('不该发请求'); }).painted, [DEFAULT_MOTTO]);
+  assert.deepEqual(run('').painted, [DEFAULT_MOTTO]);
+  assert.deepEqual(run(undefined).painted, [DEFAULT_MOTTO]);
 });
 
-test('接口格言先显示默认文案，并把请求延后 1.2 秒', () => {
-  const { painted, timers } = run('https://v1.jinrishici.com/rensheng.txt', () => {});
-  assert.deepEqual(painted, [DEFAULT_MOTTO], '首屏应先用默认文案，不等外部 XHR');
-  assert.equal(timers.length, 1, '应注册一个延迟任务');
-  assert.equal(timers[0].ms, 1200, '延后时长应为 1200ms');
+test('接口地址立即发请求，请求期间保持空白（不闪默认文案）', () => {
+  const { painted, opts } = run('https://v1.jinrishici.com/rensheng.txt');
+  assert.ok(opts, '应同步发起 ajax 请求');
+  assert.deepEqual(painted, [], '请求未返回前侧栏应保持空白，不再先画默认文案');
 });
 
-test('接口正常返回时覆盖为接口内容', () => {
-  const { painted, flush } = run('https://v1.jinrishici.com/rensheng.txt', okAjax('统豺虎，御边幅。'));
-  flush();
-  assert.deepEqual(painted, [DEFAULT_MOTTO, '统豺虎，御边幅。']);
+test('接口正常返回时显示接口内容', () => {
+  const { painted } = run('https://v1.jinrishici.com/rensheng.txt', (o) => o.success('统豺虎，御边幅。'));
+  assert.deepEqual(painted, ['统豺虎，御边幅。']);
 });
 
 test('接口失败时退回默认文案，而不是留空', () => {
-  let opts = null;
-  const { painted, flush } = run('https://v1.jinrishici.com/rensheng.txt', (o) => { opts = o; o.error(); });
-  flush();
+  const { painted, opts } = run('https://v1.jinrishici.com/rensheng.txt', (o) => o.error());
   assert.ok(opts && opts.error, '必须注册 error 回调，否则失败时无从兜底');
-  assert.deepEqual(painted, [DEFAULT_MOTTO, DEFAULT_MOTTO], '接口失败应退回默认文案');
+  assert.deepEqual(painted, [DEFAULT_MOTTO], '接口失败应退回默认文案');
 });
 
 test('接口返回空内容时也退回默认文案', () => {
   for (const res of ['', '   ', null, undefined]) {
-    const { painted, flush } = run('https://v1.jinrishici.com/rensheng.txt', okAjax(res));
-    flush();
+    const { painted } = run('https://v1.jinrishici.com/rensheng.txt', (o) => o.success(res));
     assert.deepEqual(
       painted,
-      [DEFAULT_MOTTO, DEFAULT_MOTTO],
+      [DEFAULT_MOTTO],
       `返回 ${JSON.stringify(res)} 时应退回默认文案`
     );
   }
 });
 
 test('ajax 请求带 dataType:text 与 1.5 秒超时——接口返回 JSON 会把原始 JSON 糊到页面上', () => {
-  let opts = null;
-  const { flush } = run('https://example.com/motto', (o) => { opts = o; });
-  flush();
+  const { opts } = run('https://example.com/motto');
   assert.ok(opts, '应发出 ajax 请求');
   assert.equal(opts.dataType, 'text');
   assert.equal(opts.url, 'https://example.com/motto');

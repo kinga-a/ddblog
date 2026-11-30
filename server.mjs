@@ -78,7 +78,7 @@ const store = sqlite.openSqliteStore({ path: DB_PATH });
 /** 每个请求都新建 Database：KV 包装里的读缓存是请求级的，不能跨请求复用 */
 function createDatabase() {
   const kv = new KV(store.binding);
-  return new Database(kv, new sqlite.SqliteBlobStorage(store, kv));
+  return new Database(kv, new sqlite.SqliteBlobStorage(store, kv), 'sqlite');
 }
 
 const MIME = {

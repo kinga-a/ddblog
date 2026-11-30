@@ -688,18 +688,15 @@ document.addEventListener("DOMContentLoaded", () => {
       $(".blog_motto").html(t || DEFAULT_MOTTO);
     };
     if (motto.includes("http")) {
-      // 先显示默认文案，诗词接口延后到首屏之外；失败/超时也回退默认，避免侧栏空白
-      paint(DEFAULT_MOTTO);
-      const loadMotto = () => {
-        $.ajax({
-          url: motto,
-          dataType: "text",
-          timeout: 1500,
-          success: paint,
-          error: () => paint(),
-        });
-      };
-      setTimeout(loadMotto, 1200);
+      // 接口地址：立即请求，请求期间保持空白，不再先闪默认文案；
+      // 只有失败/超时才回退默认，避免侧栏一直空着。
+      $.ajax({
+        url: motto,
+        dataType: "text",
+        timeout: 1500,
+        success: paint,
+        error: () => paint(),
+      });
     } else {
       paint(motto);
     }

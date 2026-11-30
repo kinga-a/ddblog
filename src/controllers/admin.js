@@ -290,13 +290,14 @@ async function dashboard(ctx) {
     )
     .join('');
 
+  const isSqlite = ctx.db.storageMode === 'sqlite';
   const overview = `<dl class="dash-overview">
       <div><dt>站点主题</dt><dd>5iblog</dd></div>
       <div><dt>建站时长</dt><dd>${runDays} 天</dd></div>
       <div><dt>两步验证</dt><dd>${user.totpEnabled ? '<span class="badge green">已开启</span>' : '<span class="badge yellow">未开启</span>'}</dd></div>
       <div><dt>MCP 服务</dt><dd>${mcpEnabledCount ? `<span class="badge green">${mcpEnabledCount} 个已开启</span>` : '<span class="badge yellow">未开启</span>'}</dd></div>
-      <div><dt>存储</dt><dd>KV + Blob</dd></div>
-      <div><dt>运行环境</dt><dd>EdgeOne 边缘函数</dd></div>
+      <div><dt>存储后端</dt><dd>${isSqlite ? '<span class="badge yellow">SQLite</span>' : '<span class="badge green">KV + Blob</span>'}</dd></div>
+      <div><dt>运行环境</dt><dd>${isSqlite ? '本地 Node.js' : 'EdgeOne 边缘函数'}</dd></div>
       <div><dt>项目仓库</dt><dd><a class="dash-repo" href="https://github.com/kinga-a/ddeobog" target="_blank" rel="noopener"><i class="fa fa-github" aria-hidden="true"></i> kinga-a/ddeobog</a></dd></div>
     </dl>`;
 

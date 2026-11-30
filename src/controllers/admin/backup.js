@@ -78,7 +78,7 @@ export async function backupPage(ctx) {
     <h3 class="card__title">整体备份</h3>
     <p class="card__intro">导出站点数据为 JSON 文件，可用于迁移或灾难恢复。</p>
     <div class="backup-stats">${stats}</div>
-    <form method="post" action="/admin/backup?export=1">
+    <form method="post" action="/admin/backup?export=1" data-download>
       <div class="row">
         <div class="item"><label>加密密码（可选）</label><input type="password" name="password" autocomplete="new-password" placeholder="至少 6 位；留空导出未加密 JSON"></div>
       </div>
