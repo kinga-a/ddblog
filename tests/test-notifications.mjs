@@ -269,3 +269,50 @@ test('后台 action 可保存事件开关、新增渠道并发送测试', async 
   assert.equal(config.channels[0].name, '改名 Hook');
   assert.equal(config.channels[0].secret, 'abc');
 });
+
+test('新增 Bark 渠道时可保存并立即发送测试', async () => {
+  const db = createDb(defaultNotificationConfig());
+  const baseUrl = 'https://blog.example.com/admin/notifications';
+  const requestContext = {
+    db,
+    url: new URL(baseUrl),
+    env: {},
+    options: { title: '测试博客' },
+    siteUrl: 'https://blog.example.com',
+  };
+
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse({ code: 200, message: 'success' });
+  };
+
+  try {
+    const form = new FormData();
+    form.set('op', 'channel-save');
+    form.set('intent', 'save-test');
+    form.set('type', 'bark');
+    form.set('name', '我的 Bark');
+    form.set('enabled', 'on');
+    form.set('server', 'https://bark.example.com');
+    form.set('deviceKey', 'device-key');
+
+    const res = await notificationAction({
+      ...requestContext,
+      request: new Request(baseUrl, { method: 'POST', body: form }),
+    });
+
+    assert.equal(res.status, 302);
+    assert.ok(res.headers.get('Location').includes('ok='));
+    const config = await loadNotificationConfig(db);
+    assert.equal(config.channels[0].type, 'bark');
+    assert.equal(config.channels[0].deviceKey, 'device-key');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://bark.example.com/push');
+    const payload = JSON.parse(calls[0].options.body);
+    assert.equal(payload.device_key, 'device-key');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

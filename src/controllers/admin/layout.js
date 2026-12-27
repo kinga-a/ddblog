@@ -2,6 +2,9 @@ import { CONFIG } from '../../config.js';
 import { escapeHtml as esc } from '../../render/markdown.js';
 import { avatarUrl } from '../../render/html.js';
 
+// 后台样式在同一应用版本内也可能迭代；变更 admin.css 时更新此后缀，避免浏览器继续使用旧缓存。
+const ADMIN_CSS_VERSION = `${CONFIG.VERSION}-notify2`;
+
 /** 后台布局：导航、顶部栏、主题切换、SPA 导航、确认弹窗、提示 toast */
 export function adminLayout(ctx, { title, active = '', body = '' }) {
   // 导航按「内容 / 系统」分组；撰写、创建不再各占一行菜单：
@@ -46,7 +49,7 @@ export function adminLayout(ctx, { title, active = '', body = '' }) {
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>${title} - ${esc(ctx.options.title)}</title>
   <link rel="stylesheet" href="/usr/themes/5iblog/assets/lib/font-awesome@4.7.0/font-awesome.min.css">
-  <link rel="stylesheet" href="/usr/themes/5iblog/assets/css/admin.css?v=${CONFIG.VERSION}">
+  <link rel="stylesheet" href="/usr/themes/5iblog/assets/css/admin.css?v=${ADMIN_CSS_VERSION}">
   <link rel="icon" href="${esc(ctx.options.blog?.JFavicon || '/usr/themes/5iblog/assets/img/favicon.ico')}">
   <meta name="color-scheme" content="light dark">
   <style>html.restoring-scroll body{visibility:hidden}</style>

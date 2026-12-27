@@ -30,29 +30,29 @@ function channelSummary(channel) {
 
 function channelForm(channel, { isNew = false } = {}) {
   const type = channel.type === 'bark' ? 'bark' : 'webhook';
-  const typeFields = type === 'bark'
-    ? `<div class="notify-fields" data-fields="bark">
-        <div class="item">
-          <label>Bark 服务地址（可选）</label>
-          <input type="url" name="server" value="${esc(channel.server || '')}" placeholder="https://api.day.app">
-          <p class="hint">使用官方服务可留空；自建 Bark 服务填写根地址。</p>
-        </div>
-        <div class="item">
-          <label>Device Key${isNew ? '' : '（留空不修改）'}</label>
-          <input type="password" name="deviceKey" autocomplete="new-password" placeholder="${isNew ? 'Bark App 中的设备 Key' : maskCredential(channel.deviceKey)}">
-        </div>
-      </div>`
-    : `<div class="notify-fields" data-fields="webhook">
-        <div class="item">
-          <label>Webhook URL</label>
-          <input type="url" name="url" value="${esc(channel.url || '')}" placeholder="https://example.com/hook">
-          <p class="hint">将以 JSON POST 发送，并在配置签名密钥时附带 HMAC 签名。</p>
-        </div>
-        <div class="item">
-          <label>签名密钥（可选，${isNew ? '可选' : '留空不修改'}）</label>
-          <input type="password" name="secret" autocomplete="new-password" placeholder="${isNew ? '用于 X-Ddblog-Signature' : maskCredential(channel.secret)}">
-        </div>
-      </div>`;
+  const barkFields = `<div class="notify-fields notify-fields--two" data-fields="bark"${type === 'bark' ? '' : ' hidden'}>
+      <div class="item">
+        <label>Bark 服务地址（可选）</label>
+        <input type="url" name="server" value="${esc(channel.server || '')}" placeholder="https://api.day.app">
+        <p class="hint">使用官方服务可留空；自建 Bark 服务填写根地址。</p>
+      </div>
+      <div class="item">
+        <label>Device Key${isNew ? '' : '（留空不修改）'}</label>
+        <input type="password" name="deviceKey" autocomplete="new-password" placeholder="${isNew ? 'Bark App 中的设备 Key' : maskCredential(channel.deviceKey)}">
+        <p class="hint">保存后可直接点击“${isNew ? '添加并测试' : '保存并测试'}”验证推送。</p>
+      </div>
+    </div>`;
+  const webhookFields = `<div class="notify-fields notify-fields--two" data-fields="webhook"${type === 'webhook' ? '' : ' hidden'}>
+      <div class="item notify-field--wide">
+        <label>Webhook URL</label>
+        <input type="url" name="url" value="${esc(channel.url || '')}" placeholder="https://example.com/hook">
+        <p class="hint">将以 JSON POST 发送，并在配置签名密钥时附带 HMAC 签名。</p>
+      </div>
+      <div class="item notify-field--wide">
+        <label>签名密钥（可选，${isNew ? '可选' : '留空不修改'}）</label>
+        <input type="password" name="secret" autocomplete="new-password" placeholder="${isNew ? '用于 X-Ddblog-Signature' : maskCredential(channel.secret)}">
+      </div>
+    </div>`;
 
   const typeSelect = isNew
     ? `<div class="item">
@@ -63,6 +63,9 @@ function channelForm(channel, { isNew = false } = {}) {
         </select>
       </div>`
     : `<input type="hidden" name="type" value="${esc(type)}">`;
+
+  const submitLabel = isNew ? '添加渠道' : '保存修改';
+  const testLabel = isNew ? '添加并测试' : '保存并测试';
 
   return `<form method="post" action="/admin/notifications" class="notify-channel-form">
     <input type="hidden" name="op" value="${isNew ? 'channel-save' : 'channel-update'}">
@@ -78,9 +81,11 @@ function channelForm(channel, { isNew = false } = {}) {
         ${onOffSelect('enabled', channel.enabled === false ? 'off' : 'on', '启用渠道')}
       </div>
     </div>
-    ${typeFields}
-    <div class="form-actions form-actions--start">
-      <button class="btn primary" type="submit">${isNew ? '添加渠道' : '保存修改'}</button>
+    ${webhookFields}
+    ${barkFields}
+    <div class="form-actions form-actions--start notify-form-actions">
+      <button class="btn primary" type="submit" name="intent" value="save">${submitLabel}</button>
+      <button class="btn" type="submit" name="intent" value="save-test">${testLabel}</button>
     </div>
   </form>`;
 }
@@ -175,19 +180,21 @@ export async function notificationsPage(ctx) {
 
   <script>
   (function(){
-    var select=document.querySelector('[data-notify-type-select]');
-    if(!select) return;
-    var form=select.closest('form');
-    if(!form) return;
-    function sync(){
+    function sync(select){
+      var form=select.closest('form');
+      if(!form) return;
       var type=select.value==='bark'?'bark':'webhook';
       var boxes=form.querySelectorAll('[data-fields]');
       for(var i=0;i<boxes.length;i++){
         boxes[i].hidden=boxes[i].getAttribute('data-fields')!==type;
       }
     }
-    select.addEventListener('change',sync);
-    sync();
+    document.addEventListener('change',function(event){
+      if(event.target && event.target.matches && event.target.matches('[data-notify-type-select]')){
+        sync(event.target);
+      }
+    });
+    document.querySelectorAll('[data-notify-type-select]').forEach(sync);
   })();
   </script>`;
 
@@ -268,7 +275,7 @@ async function saveChannel(ctx, form, { isNew }) {
   if (index >= 0) config.channels[index] = channel;
   else config.channels.push(channel);
   await saveNotificationConfig(ctx.db, config);
-  return redirect(ctx.url, '/admin/notifications', { msg: 'saved' });
+  return channel;
 }
 
 async function deleteChannel(ctx, form) {
@@ -279,12 +286,7 @@ async function deleteChannel(ctx, form) {
   return redirect(ctx.url, '/admin/notifications', { msg: 'ok' });
 }
 
-async function testChannel(ctx, form) {
-  const id = String(form.get('id') || '');
-  const config = await loadNotificationConfig(ctx.db);
-  const channel = config.channels.find((item) => item.id === id);
-  if (!channel) throw new Error('渠道不存在或已被删除');
-
+async function sendChannelTest(ctx, channel) {
   const message = buildNotificationMessage('test', {}, {
     siteName: ctx.options?.title,
     siteUrl: ctx.siteUrl,
@@ -293,8 +295,20 @@ async function testChannel(ctx, form) {
     env: ctx.env,
     timeoutMs: 5000,
   });
-  if (!result.ok) throw new Error(result.error || '测试消息发送失败');
+  if (!result.ok) {
+    return redirect(ctx.url, '/admin/notifications', {
+      err: `渠道已保存，但测试发送失败：${result.error || '未知错误'}`.slice(0, 160),
+    });
+  }
   return redirect(ctx.url, '/admin/notifications', { ok: `测试消息已发送至「${channel.name}」` });
+}
+
+async function testChannel(ctx, form) {
+  const id = String(form.get('id') || '');
+  const config = await loadNotificationConfig(ctx.db);
+  const channel = config.channels.find((item) => item.id === id);
+  if (!channel) throw new Error('渠道不存在或已被删除');
+  return sendChannelTest(ctx, channel);
 }
 
 export async function notificationAction(ctx) {
@@ -302,8 +316,12 @@ export async function notificationAction(ctx) {
   const op = String(form.get('op') || '');
   try {
     if (op === 'settings-save') return await saveEventSettings(ctx, form);
-    if (op === 'channel-save') return await saveChannel(ctx, form, { isNew: true });
-    if (op === 'channel-update') return await saveChannel(ctx, form, { isNew: false });
+    if (op === 'channel-save' || op === 'channel-update') {
+      const isNew = op === 'channel-save';
+      const channel = await saveChannel(ctx, form, { isNew });
+      if (form.get('intent') === 'save-test') return await sendChannelTest(ctx, channel);
+      return redirect(ctx.url, '/admin/notifications', { msg: 'saved' });
+    }
     if (op === 'channel-delete') return await deleteChannel(ctx, form);
     if (op === 'test') return await testChannel(ctx, form);
     return redirect(ctx.url, '/admin/notifications');

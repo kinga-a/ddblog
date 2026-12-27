@@ -1381,7 +1381,10 @@ await test('消息通知：系统导航有独立入口，事件设置可保存',
   assert.ok(save.headers.get('Location').includes('/admin/notifications'));
 
   const page = await call('GET', '/admin/notifications').then((r) => r.text());
-  for (const needle of ['消息通知', '待审评论', '登录保护', '安全设置变更', '内容发布', '通用 Webhook', 'Bark']) {
+  for (const needle of [
+    '消息通知', '待审评论', '登录保护', '安全设置变更', '内容发布', '通用 Webhook', 'Bark',
+    'data-fields="bark"', 'name="deviceKey"', '添加并测试',
+  ]) {
     assert.ok(page.includes(needle), `消息通知页缺少：${needle}`);
   }
   const notifyNav = page.indexOf('href="/admin/notifications"');
