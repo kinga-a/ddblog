@@ -418,15 +418,19 @@ async function headerBlock(ctx) {
   // 默认页面尚未创建时补一个导航入口，避免首次访问时导航缺项。
   const navSource = [...pages];
   for (const fallback of [
-    { slug: 'about', title: '关于本站', permalink: '/about/' },
-    { slug: 'guestbook', title: '留言板', permalink: '/guestbook/' },
+    { slug: 'about', mode: 'about', title: '关于本站', permalink: '/about/' },
+    { slug: 'guestbook', mode: 'guestbook', title: '留言板', permalink: '/guestbook/' },
   ]) {
-    if (!navSource.some((p) => p.slug === fallback.slug)) navSource.push(fallback);
+    const exists = navSource.some(
+      (p) => p.slug === fallback.slug || (fallback.mode && p.mode === fallback.mode)
+    );
+    if (!exists) navSource.push(fallback);
   }
+  const archiveNavPage = navSource.find((p) => p.mode === 'archive');
   const navPages = navSource.slice(0, navMax);
   const morePages = navSource.slice(navMax);
   const isIndex = path === '/';
-  const isArchive = path === '/archive' || path === '/archive/';
+  const isArchive = ctx.archiveActive === true || path === '/archive' || path === '/archive/';
 
   // 搜索下拉的初始内容。与 5i.ink 一致：面板里的条目是服务端渲染的热门文章，
   // 主题 CSS 期望 .result .item > .sort(排名徽标) + .text(标题) + .views(阅读量)，
@@ -452,7 +456,7 @@ async function headerBlock(ctx) {
       </a>
       <nav class="blog_header__above-nav">
         <a class="item${isIndex ? ' active' : ''}" href="/" title="首页">首页</a>
-        <a class="item${isArchive ? ' active' : ''}" href="/archive/" title="归档">归档</a>
+        ${archiveNavPage ? '' : `<a class="item${isArchive ? ' active' : ''}" href="/archive/" title="归档">归档</a>`}
         ${navPages.map((p) => `<a class="item${path === p.permalink ? ' active' : ''}" href="${p.permalink}" title="${escapeHtml(p.title)}">${escapeHtml(p.title)}</a>`).join('')}
         ${morePages.length ? `<div class="blog_dropdown" trigger="hover" placement="60px" style="margin-right: 15px;">
           <div class="blog_dropdown__link"><a href="#" rel="nofollow">更多</a></div>
@@ -868,19 +872,32 @@ const CENSUS_ICONS = {
 
 const CENSUS_ARROW = `<svg class="icon blog_filing-arrow" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" width="12" height="12"><path d="M624.865 512.247L332.71 220.088c-12.28-12.27-12.28-32.186 0-44.457 12.27-12.28 32.186-12.28 44.457 0l314.388 314.388c12.28 12.27 12.28 32.186 0 44.457L377.167 848.863c-6.136 6.14-14.183 9.211-22.228 9.211s-16.092-3.071-22.228-9.211c-12.28-12.27-12.28-32.186 0-44.457l292.155-292.16z" /></svg>`;
 
+/** 归档模式页面的基础路径；未绑定页面时沿用固定 /archive/ */
+function archiveBasePath(page) {
+  const slug = String(page?.slug || '').trim();
+  return slug ? `/${encodeURIComponent(slug)}/` : '/archive/';
+}
+
+function archiveFilterUrl(basePath, { cat = '', tag = '' } = {}) {
+  const params = [];
+  if (cat) params.push(`cat=${encodeURIComponent(cat)}`);
+  if (tag) params.push(`tag=${encodeURIComponent(tag)}`);
+  return params.length ? `${basePath}?${params.join('&')}` : basePath;
+}
+
 /** 归档页筛选条：全部 / 分类 / 标签 */
 function archiveFilters(filters) {
-  const { cats, tags, activeMeta, allCount } = filters;
+  const { cats, tags, activeMeta, allCount, basePath = '/archive/' } = filters;
   const chip = (label, href, count, active) =>
     `<a class="blog_archive-filters__item${active ? ' active' : ''}" href="${href}">${escapeHtml(label)}<span>${count}</span></a>`;
   const tagGroup = tags.length
     ? `<span class="blog_archive-filters__label">标签</span>
-      ${tags.map((m) => chip(m.name, `/archive/?tag=${encodeURIComponent(m.slug)}`, m.count || 0, activeMeta?.mid === m.mid)).join('')}`
+      ${tags.map((m) => chip(m.name, archiveFilterUrl(basePath, { tag: m.slug }), m.count || 0, activeMeta?.mid === m.mid)).join('')}`
     : '';
   return `<nav class="blog_archive-filters" aria-label="按分类或标签筛选">
       <span class="blog_archive-filters__label">分类</span>
-      ${chip('全部', '/archive/', allCount, !activeMeta)}
-      ${cats.map((m) => chip(m.name, `/archive/?cat=${encodeURIComponent(m.slug)}`, m.count || 0, activeMeta?.mid === m.mid)).join('')}
+      ${chip('全部', archiveFilterUrl(basePath), allCount, !activeMeta)}
+      ${cats.map((m) => chip(m.name, archiveFilterUrl(basePath, { cat: m.slug }), m.count || 0, activeMeta?.mid === m.mid)).join('')}
       ${tagGroup}
     </nav>`;
 }
@@ -919,7 +936,11 @@ function categoryPie(cats) {
 
 /** 归档页主体：统计卡片 + 筛选 + 可折叠时间线 */
 function archivePageBody(list, metaByMid, filters) {
-  const { cats, tags, activeMeta, allCount, commentCount } = filters;
+  const { cats, tags, activeMeta, allCount, commentCount, page = null } = filters;
+  const archiveTitle = page?.title || '归档';
+  const introHtml = page?.text
+    ? `<div class="blog_panel"><div class="blog_about__body">${renderMarkdown(page.text)}</div></div>`
+    : '';
   const statHtml = `<div class="blog_census__basic">
       <div class="blog_census__basic-item list">
         ${censusCard('文章数', allCount, CENSUS_ICONS.post)}
@@ -934,10 +955,11 @@ function archivePageBody(list, metaByMid, filters) {
     const emptyTitle = activeMeta ? `「${escapeHtml(activeMeta.name)}」下还没有文章` : '还没有文章';
     return `<div class="blog_archive-hero">
         <div class="blog_archive-hero__text">
-          <h1 class="blog_archive-hero__title">归档</h1>
+          <h1 class="blog_archive-hero__title">${escapeHtml(archiveTitle)}</h1>
           <p class="blog_archive-hero__sub">共 0 篇文章</p>
         </div>
       </div>
+      ${introHtml}
       ${statHtml}
       ${archiveFilters(filters)}
       <div class="blog_panel blog_archive-empty">
@@ -995,10 +1017,11 @@ function archivePageBody(list, metaByMid, filters) {
 
   return `<div class="blog_archive-hero">
       <div class="blog_archive-hero__text">
-        <h1 class="blog_archive-hero__title">归档</h1>
+        <h1 class="blog_archive-hero__title">${escapeHtml(archiveTitle)}</h1>
         <p class="blog_archive-hero__sub">${sub}</p>
       </div>
     </div>
+    ${introHtml}
     ${statHtml}
     ${archiveFilters(filters)}
     <div class="blog_census__filing">
@@ -1007,11 +1030,15 @@ function archivePageBody(list, metaByMid, filters) {
     </div>`;
 }
 
-/** 归档页（/archive/）：统计 + 分类分布 + 可折叠时间线，支持 ?cat=slug / ?tag=slug */
-export async function renderArchivePage(ctx) {
+/** 归档页：统计 + 分类分布 + 可折叠时间线，支持 ?cat=slug / ?tag=slug 和任意页面别名 */
+export async function renderArchivePage(ctx, page = null) {
   const { db, url } = ctx;
   const catSlug = url.searchParams.get('cat') || '';
   const tagSlug = url.searchParams.get('tag') || '';
+  const basePath = archiveBasePath(page);
+  const pageTitle = page?.title || '归档';
+  ctx.archiveActive = true;
+  ctx.archiveBasePath = basePath;
 
   // 侧栏与主内容互不依赖，先并行启动，避免归档查询完成后再串行渲染侧栏
   const asidePromise = asideBlock(ctx);
@@ -1040,9 +1067,11 @@ export async function renderArchivePage(ctx) {
     activeMeta,
     allCount: stat.posts,
     commentCount: stat.comments,
+    basePath,
+    page,
   })}</div>${asideHtml}</div>`;
   return await layout(ctx, {
-    title: `${activeMeta ? `${escapeHtml(activeMeta.name)} - ` : ''}归档 - ${escapeHtml(ctx.options.title)}`,
+    title: `${activeMeta ? `${escapeHtml(activeMeta.name)} - ` : ''}${escapeHtml(pageTitle)} - ${escapeHtml(ctx.options.title)}`,
     css: [a('assets/css/5iblog.census.min.css')],
   });
 }
@@ -1103,25 +1132,56 @@ export async function renderGuestbookWall(ctx, page) {
   });
 }
 
-/** 关于页兜底（没有 slug=about 的独立页面时使用） */
-export async function renderAboutPage(ctx) {
-  const stat = await siteCounts(ctx);
+/** 关于统计页：mode=about 的独立页面，或没有 slug=about 页面时的兜底 */
+export async function renderAboutPage(ctx, page = null) {
+  const [stat, nav, asideHtml] = await Promise.all([
+    siteCounts(ctx),
+    navMetas(ctx),
+    asideBlock(ctx),
+  ]);
+  const cats = nav.cats;
+  const tags = nav.tags;
   const a = (p) => assetsUrl(ctx.options, p);
-  const intro = ctx.options.description || `${ctx.options.title}，记录技术与生活的一隅。`;
-  ctx.contentBody = `<div class="blog_container blog_page"><div class="blog_main">
+  const title = page?.title || '关于本站';
+  const intro = page?.text
+    ? renderMarkdown(page.text)
+    : `<p>${escapeHtml(ctx.options.description || `${ctx.options.title}，记录技术与生活的一隅。`)}</p>`;
+
+  let commentsHtml = '';
+  const css = [
+    a('assets/css/5iblog.archive.min.css'),
+    a('assets/css/5iblog.census.min.css'),
+  ];
+  const js = [];
+  if (page?.allowComment) {
+    ctx.post = page;
+    commentsHtml = await commentsBlock(ctx, page);
+    css.push(a('assets/css/5iblog.post.min.css'));
+    js.push(a('assets/js/5iblog.post_page.min.js'));
+  }
+
+  ctx.contentBody = `<div class="blog_container blog_page blog_body blog_about-page"><div class="blog_main">
     <section class="blog_panel">
       <div class="blog_panel__head">
-        <h1 class="blog_panel__title">关于本站</h1>
+        <h1 class="blog_panel__title">${escapeHtml(title)}</h1>
       </div>
-      <div class="blog_about__body">
-        <p>${escapeHtml(intro)}</p>
-      </div>
-      <p class="blog_about__stat">共 ${stat.posts} 篇文章 · ${stat.comments} 条评论</p>
+      <div class="blog_about__body">${intro}</div>
     </section>
-  </div></div>`;
+    <div class="blog_census__basic">
+      <div class="blog_census__basic-item list">
+        ${censusCard('文章数', stat.posts, CENSUS_ICONS.post)}
+        ${censusCard('评论数', stat.comments, CENSUS_ICONS.comment)}
+        ${censusCard('分类数', cats.length, CENSUS_ICONS.category)}
+        ${censusCard('标签数', tags.length, CENSUS_ICONS.tag)}
+      </div>
+      <div class="blog_census__basic-item category">${categoryPie(cats)}</div>
+    </div>
+    ${commentsHtml}
+  </div>${asideHtml}</div>`;
   return await layout(ctx, {
-    title: `关于本站 - ${escapeHtml(ctx.options.title)}`,
-    css: [a('assets/css/5iblog.archive.min.css')],
+    title: `${escapeHtml(title)} - ${escapeHtml(ctx.options.title)}`,
+    css,
+    js,
   });
 }
 

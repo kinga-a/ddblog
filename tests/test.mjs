@@ -2024,6 +2024,59 @@ await test('页面未设置 guestbook 模式时按普通页面渲染', async () 
   assert.ok(html.includes('普通正文'));
 });
 
+await test('页面特殊模式 about：任意中文缩略名渲染统计版式', async () => {
+  await loginAdmin();
+  const editor = await (await call('GET', '/admin/page')).text();
+  assert.ok(editor.includes('about（关于统计页）'), '编辑器应提供 about 模式');
+  assert.ok(editor.includes('archive（文章归档页）'), '编辑器应提供 archive 模式');
+  assert.ok(editor.includes('data-help-for="about"'), '应提供 about 模式说明');
+  assert.ok(editor.includes('data-help-for="archive"'), '应提供 archive 模式说明');
+
+  const slug = '关于统计';
+  const saved = await call('POST', '/admin/post', {
+    form: {
+      type: 'page', title: '关于统计页', slug,
+      text: '这里是关于页介绍', status: 'publish', allowComment: '0', field_mode: 'about',
+    },
+  });
+  assert.equal(saved.status, 302);
+
+  const html = await (await call('GET', `/${encodeURIComponent(slug)}/`)).text();
+  for (const needle of ['关于统计页', '这里是关于页介绍', 'blog_census__basic', '文章数', '评论数', '分类数', '标签数']) {
+    assert.ok(html.includes(needle), `about 模式缺少 ${needle}`);
+  }
+});
+
+await test('页面特殊模式 archive：任意缩略名复用归档样式且筛选链接跟随别名', async () => {
+  await loginAdmin();
+  const saved = await call('POST', '/admin/post', {
+    form: {
+      type: 'page', title: '自定义归档', slug: 'archive-custom',
+      text: '归档介绍', status: 'publish', allowComment: '0', field_mode: 'archive',
+    },
+  });
+  assert.equal(saved.status, 302);
+
+  const html = await (await call('GET', '/archive-custom/')).text();
+  assert.ok(html.includes('自定义归档'), '应使用页面标题');
+  assert.ok(html.includes('归档介绍'), '应展示页面介绍');
+  assert.ok(html.includes('blog_census__filing'), '应复用归档时间线结构');
+  assert.ok(html.includes('/archive-custom/?cat=default'), '分类筛选链接应使用自定义别名');
+  assert.ok(!html.includes('/archive/?cat='), '不应把分类筛选链接写回固定 /archive 路径');
+
+  const filtered = await call('GET', '/archive-custom/?cat=default');
+  assert.equal(filtered.status, 200);
+
+  const home = await (await call('GET', '/')).text();
+  const nav = home.match(/<nav class="blog_header__above-nav">([\s\S]*?)<\/nav>/)?.[1] || '';
+  assert.ok(nav.includes('href="/archive-custom/"'), '导航应包含归档模式页面');
+  assert.ok(!nav.includes('href="/archive/"'), '存在归档模式页面时不应再显示内置归档入口');
+
+  const builtin = await call('GET', '/archive/');
+  assert.equal(builtin.status, 200);
+  assert.ok((await builtin.text()).includes('blog_census__filing'), '固定 /archive/ 路径应继续可用');
+});
+
 await test('Edge 重置入口：未配置 token 时 404', async () => {
   const res = await call('GET', '/admin/reset');
   assert.equal(res.status, 404);

@@ -129,9 +129,15 @@ export async function postEditor(ctx, kind) {
   const slugValue = post?.slug && String(post.slug) !== String(post.cid) ? post.slug : '';
   const catChecks = categoryChecks(cats, post?.categories || []);
   const modeValue = post?.fields?.mode || '';
-  const modeOptions = ['', 'links', 'guestbook'];
+  const modeOptions = ['', 'links', 'guestbook', 'about', 'archive'];
   if (modeValue && !modeOptions.includes(modeValue)) modeOptions.push(modeValue);
-  const modeLabels = { '': '普通内容', links: 'links（友链卡片）', guestbook: 'guestbook（便签留言墙）' };
+  const modeLabels = {
+    '': '普通内容',
+    links: 'links（友链卡片）',
+    guestbook: 'guestbook（便签留言墙）',
+    about: 'about（关于统计页）',
+    archive: 'archive（文章归档页）',
+  };
 
   const body = `${MSG(ctx)}
   <h1>${isNew ? (isPage ? '创建页面' : '撰写文章') : `编辑：${esc(post.title)}`}</h1>
@@ -157,16 +163,24 @@ export async function postEditor(ctx, kind) {
     <div class="item"><label>内容（支持 Markdown，<!--more--> 之前为摘要）</label>
       <textarea name="text" id="blog-md-text" class="md-textarea" aria-label="内容（支持 Markdown）" style="min-height:320px">${esc(post?.text || '')}</textarea></div>
     <div class="mode-help" data-mode-help hidden>
-      <div data-help-links hidden>
+      <div data-help-for="links" hidden>
         <strong>友链填写格式</strong>
         <p>一行一条友链，字段用两个竖线 || 分隔：名称 || 链接 || 头像 || 描述 || 背景色</p>
         <pre>5i博客||https://example.com||https://example.com/avatar.png||记录技术与生活||#4C83FF
 张三的博客||https://zhangsan.example.com||https://zhangsan.example.com/logo.jpg||前端开发 / 摄影爱好者||#F072B6</pre>
         <p>头像、描述、背景色均可留空；头像为空时自动生成，背景色需 #RRGGBB；行首不要加 - 等列表符号。</p>
       </div>
-      <div data-help-guestbook hidden>
+      <div data-help-for="guestbook" hidden>
         <strong>留言墙模式</strong>
         <p>整页会渲染为便签留言墙，正文内容作为留言板介绍展示在标题下方。</p>
+      </div>
+      <div data-help-for="about" hidden>
+        <strong>关于统计页模式</strong>
+        <p>正文作为介绍展示，并显示文章、评论、分类和标签统计；可使用任意缩略名。</p>
+      </div>
+      <div data-help-for="archive" hidden>
+        <strong>文章归档模式</strong>
+        <p>整页复用归档时间线与分类/标签筛选，可使用任意缩略名；归档页不展示普通评论区。</p>
       </div>
     </div>
     <div class="row">
@@ -196,14 +210,45 @@ export async function postEditor(ctx, kind) {
         <div class="item"><input type="text" name="field_keywords" value="${esc(post?.fields?.keywords || '')}" placeholder="SEO 关键词（keywords，逗号分隔）"></div>
         <div class="item"><input type="text" name="field_description" value="${esc(post?.fields?.description || '')}" placeholder="SEO 描述（description）"></div>
       </div>
-      <div class="hint">5iblog 主题扩展字段：thumb=封面图、abstract=列表摘要、keywords/description=SEO；特殊模式 mode=links 时正文按「名称||URL||头像」每行渲染友链卡片，mode=guestbook 时整页渲染便签留言墙（无需在站点设置中开启）。</div>
+      <div class="hint">5iblog 主题扩展字段：thumb=封面图、abstract=列表摘要、keywords/description=SEO；mode=links 渲染友链卡片，mode=guestbook 渲染留言墙，mode=about 渲染关于统计页，mode=archive 渲染文章归档。about/archive/guestbook 建议用于独立页面。</div>
     </div>
     <button class="btn primary" type="submit">${isNew ? '发布' : '保存修改'}</button>
     <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
   </form>
   </div>
   <link rel="stylesheet" href="/usr/themes/5iblog/assets/lib/easymde@2.18.0/easymde.min.css">
-  <script>(function(){var f=document.querySelector('form[action="/admin/post"]');if(!f)return;var s=f.querySelector('select[name="field_mode"]');var h=f.querySelector('[data-mode-help]');if(!s||!h)return;function sync(){var v=s.value,l=h.querySelector('[data-help-links]'),g=h.querySelector('[data-help-guestbook]');h.hidden=!(v==='links'||v==='guestbook');if(l)l.hidden=v!=='links';if(g)g.hidden=v!=='guestbook';}s.addEventListener('change',sync);sync();})();</script>
+  <script>(function(){
+    var f=document.querySelector('form[action="/admin/post"]');
+    if(!f)return;
+    var s=f.querySelector('select[name="field_mode"]');
+    var h=f.querySelector('[data-mode-help]');
+    if(!s||!h)return;
+    function sync(){
+      var v=s.value, active=null;
+      h.querySelectorAll('[data-help-for]').forEach(function(el){
+        var on=el.getAttribute('data-help-for')===v;
+        el.hidden=!on;
+        if(on)active=el;
+      });
+      h.hidden=!active;
+    }
+    s.addEventListener('change',sync);
+    sync();
+    if(${isNew && isPage ? 'true' : 'false'}){
+      var presets={
+        about:{title:'关于本站',slug:'about'},
+        archive:{title:'归档',slug:'archive'}
+      };
+      s.addEventListener('change',function(){
+        var p=presets[s.value];
+        if(!p)return;
+        var title=f.querySelector('input[name="title"]');
+        var slug=f.querySelector('input[name="slug"]');
+        if(title&&!title.value.trim())title.value=p.title;
+        if(slug&&!slug.value.trim())slug.value=p.slug;
+      });
+    }
+  })();</script>
   <script src="/usr/themes/5iblog/assets/js/5iblog.admin-editor.min.js?v=${CONFIG.VERSION}" defer></script>`;
   return html(adminLayout(ctx, { title: isNew ? '撰写' : '编辑', active: isPage ? 'page' : 'post', body }));
 }

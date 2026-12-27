@@ -266,6 +266,7 @@ export class Database {
       order: row.order || 0,
       type: row.type,
       status: row.status,
+      mode: row.fields?.mode || '',
       commentsNum: row.commentsNum,
       authorId: row.authorId,
       categories: row.categories,
@@ -680,7 +681,7 @@ export class Database {
     // 兼容历史索引：旧条目缺派生字段时按需读正文补齐（只补当前页，不落盘，
     // 条目下次被编辑重建时自然带上新字段）
     const missing = items.filter(
-      (e) => !e.abstract || !('cover' in e) || (e.type === 'attachment' && !('attSize' in e))
+      (e) => !e.abstract || !('cover' in e) || !('mode' in e) || (e.type === 'attachment' && !('attSize' in e))
     );
     if (missing.length) {
       const rows = await Promise.all(missing.map((e) => this.getContent(e.cid)));
@@ -689,6 +690,7 @@ export class Database {
           missing[i].abstract = plainAbstract(row && row.text, 90);
         }
         if (!('cover' in missing[i])) missing[i].cover = row ? extractCover(row) : '';
+        if (!('mode' in missing[i])) missing[i].mode = row?.fields?.mode || '';
         if (!('absCustom' in missing[i])) missing[i].absCustom = row?.fields?.abstract || '';
         if (missing[i].type === 'attachment' && !('attSize' in missing[i])) {
           missing[i].attCt = row?.fields?.contentType || '';

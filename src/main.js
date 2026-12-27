@@ -113,6 +113,7 @@ export default async function onRequest(context) {
       cid: p.cid,
       title: p.title,
       slug: p.slug,
+      mode: p.mode || '',
       permalink: `/${p.slug}/`,
     }));
 

@@ -106,8 +106,14 @@ async function handleFrontendInner(ctx) {
   if (path === '/sitemap.xml') return handleSitemap(ctx);
   if (path === '/robots.txt') return handleRobots(ctx);
 
-  // ---- 归档页（导航「归档」）----
-  if (path === '/archive' || path === '/archive/') return html(await theme.renderArchivePage(ctx));
+  // ---- 归档页（导航「归档」）：slug=archive 且显式选择 archive 模式时使用页面标题/介绍 ----
+  if (path === '/archive' || path === '/archive/') {
+    const archivePage = await db.getContentBySlug('archive', 'page');
+    if (archivePage?.status === 'publish' && archivePage.fields?.mode === 'archive') {
+      return html(await theme.renderArchivePage(ctx, archivePage));
+    }
+    return html(await theme.renderArchivePage(ctx));
+  }
 
   // ---- 留言板：页面字段 mode=guestbook 时渲染便签墙（不再依赖站点设置开关）----
   if (path === '/guestbook' || path === '/guestbook/') {
@@ -277,9 +283,15 @@ function fileHeaders(contentType, name) {
     return notFound(ctx);
   }
 
-  // 独立页面 /[slug]/
-  if ((match = path.match(/^\/([a-zA-Z0-9_-]+)\/?$/)) && path !== '/admin') {
-    const page = await db.getContentBySlug(match[1], 'page');
+  // 独立页面 /[slug]/（缩略名允许中文，URL 中为编码形态）
+  if ((match = path.match(/^\/([^/]+?)\/?$/))) {
+    let slug;
+    try {
+      slug = decodeURIComponent(match[1]);
+    } catch {
+      return notFound(ctx);
+    }
+    const page = await db.getContentBySlug(slug, 'page');
     if (page && page.status === 'publish') return renderSingle(ctx, page);
   }
 
@@ -346,9 +358,15 @@ async function renderSingle(ctx, post) {
     const grant = await db.getPostAccess(token);
     if (!grant || grant.cid !== post.cid) return renderProtected(ctx, post);
   }
-  // 页面特殊模式：便签留言墙（与 mode=links 一样由页面字段驱动，任意 slug 均可）
+  // 页面特殊模式：均由页面字段驱动，任意 slug 均可访问
   if (post.type === 'page' && post.fields?.mode === 'guestbook') {
     return html(await theme.renderGuestbookWall(ctx, post));
+  }
+  if (post.type === 'page' && post.fields?.mode === 'about') {
+    return html(await theme.renderAboutPage(ctx, post));
+  }
+  if (post.type === 'page' && post.fields?.mode === 'archive') {
+    return html(await theme.renderArchivePage(ctx, post));
   }
   ctx.post = post;
   ctx.isPost = post.type === 'post';
