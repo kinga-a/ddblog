@@ -81,6 +81,20 @@ test('移动端防溢出：后台网格可收缩、整页兜底；前台正文�
   assert.ok(layout.includes('.comment-list__item-contain { overflow-wrap: anywhere; }'), '评论长内容应可断行');
 });
 
+test('移动端相关推荐：标题最多 3 行，底部留白避免截断露半截', () => {
+  const layout = read('../usr/themes/5iblog/assets/css/5iblog.layout.css');
+  const ruleMatch = layout.match(/html body \.blog_detail__related-content \.item \.title\s*\{([^}]*)\}/);
+  assert.ok(ruleMatch, '缺少手机端相关推荐标题规则');
+  const rule = ruleMatch[1];
+  assert.match(rule, /-webkit-line-clamp:\s*3/, '手机端标题应最多显示 3 行');
+  assert.match(rule, /margin-bottom:\s*10px/, '底部间距应使用外边距');
+  assert.match(rule, /padding:\s*8px 10px 0/, '标题底部不应保留 padding，避免露出下一行半截文字');
+  assert.doesNotMatch(rule, /padding-bottom/, '截断容器的 padding-bottom 会导致文字漏入底部留白');
+
+  const mediaStart = layout.lastIndexOf('@media (max-width: 768px)', ruleMatch.index);
+  assert.ok(mediaStart >= 0, '该规则应位于手机端媒体查询内');
+});
+
 test('前台体验五项：加载动画、文章留白、抽屉胶囊、搜索无光晕', () => {
   const layout = read('../usr/themes/5iblog/assets/css/5iblog.layout.css');
   // v1.7.50/51：转圈换成 Uiverse 点波 loader（类名 blog-dot-wave 隔离），颜色走 var(--theme)
