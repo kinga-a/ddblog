@@ -3,10 +3,10 @@
 > 运行在腾讯 EdgeOne Makers（Edge Functions + KV + Blob）上的博客系统，同一份代码也支持本地 Node + SQLite 部署。
 
 [![EdgeOne](https://img.shields.io/badge/EdgeOne-边缘函数%20%2B%20KV%20%2B%20Blob-0052d9)](https://edgeone.ai)
-![version](https://img.shields.io/badge/version-1.9.19-5b6ee1)
+![version](https://img.shields.io/badge/version-1.9.20-5b6ee1)
 ![node](https://img.shields.io/badge/node-%3E%3D22.5-339933)
 
-包含安装向导、后台管理、5iblog 主题、评论、天气、附件、备份恢复、TOTP、MCP 接口与索引维护。
+包含安装向导、后台管理、5iblog 主题、评论、天气、附件、消息通知、备份恢复、TOTP、MCP 接口与索引维护。
 
 ---
 
@@ -19,6 +19,7 @@
 - **安装向导**：首次访问自动进入 `/install`，创建管理员
 - **安全**：PBKDF2 密码哈希、TOTP、登录失败 3 次后 SVG 验证码、会话版本吊销、登录/评论限流、评论蜜罐、CSP 报告
 - **MCP**：24 个工具，支持文章/分类/标签/评论/站点/媒体/回收站/索引修复
+- **消息通知**：待审评论、登录保护、安全设置和内容状态事件，支持通用 Webhook 与 Bark
 - **备份恢复**：AES-256-GCM 加密、gzip 压缩、凭据脱敏、失败回滚、WebDAV
 - **维护入口**：后台一键重建文章索引，清理幽灵条目
 - **插件系统**：JS 钩子与 `/action/<name>` 自定义路由
@@ -170,6 +171,7 @@ docker compose up -d --build
 | 分类/标签 | 增删改、文章计数 |
 | 评论 | 通过 / 待审 / 垃圾 / 删除；留言板模式 |
 | 附件 | Blob 上传、删除（回收站） |
+| 消息通知 | 事件开关、Webhook/Bark 渠道、发送测试、启停与编辑弹窗 |
 | 备份恢复 | 加密/gzip 导出、JSON/.json.gz 导入、WebDAV、**维护 → 重建文章索引** |
 | 安全设置 | 改密、TOTP、MCP 令牌、评论防护、安全事件 |
 | 站点设置 | 站点信息 + 主题配置（Logo、侧栏、首页模块、天气、阅读进度条等） |
@@ -196,6 +198,17 @@ docker compose up -d --build
 - **页脚**：备案号、版权、自定义内容
 
 留空的 URL 会回退到主题默认值；例如头像留空使用 weavatar，Logo 留空使用内置 `logo.gif`。
+
+### 消息通知
+
+后台 → **消息通知** 可配置事件与渠道：
+
+- 支持待审评论、登录锁定、安全设置变更、内容发布、下架和删除事件。
+- 渠道类型包括通用 JSON Webhook 与 Bark；每个渠道可独立启停、测试、编辑或删除。
+- 新增或保存渠道时先发送测试消息，测试通过后才写入配置；也可对已保存渠道重复发送测试。
+- 通知通过 `waitUntil` / 任务集合异步发送，渠道超时或失败不会阻断评论、登录和内容操作。
+- Webhook 使用 HMAC-SHA256 签名，请求头包含 `X-Ddblog-Event`、`X-Ddblog-Timestamp` 和 `X-Ddblog-Signature`；签名原文为 `时间戳.原始 JSON Body`。
+- URL 经过 SSRF 校验，备份导出会脱敏 Webhook Secret 与 Bark Device Key，恢复时按渠道保留本机密钥。
 
 ---
 
@@ -374,7 +387,7 @@ curl -X POST https://你的域名/mcp \
 
 ## 版本与发布
 
-当前版本 **1.9.19**。
+当前版本 **1.9.20**。
 
 ```bash
 npm run release -- --note "本次改动"
@@ -462,7 +475,7 @@ Edge Functions 请求体 1 MB；经函数上传约 ≤ 950 KB。更大文件需�
 
 ## 已知差异
 
-- 评论邮件通知（SMTP）未实现
+- 评论邮件通知（SMTP）未实现；已支持 Webhook 与 Bark 消息通知
 - Pingback / XML-RPC 未移植
 - 主题配置为 5iblog 常用子集，其余可改 `BLOG_DEFAULTS` 或页脚自定义
 - 百度收录检测默认返回未收录占位（第三方接口）
