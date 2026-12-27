@@ -671,7 +671,7 @@ html body .blog_comment .substance video {
   height: auto;
 }
 
-/* ---------- 侧栏天气卡片：与其它侧栏白卡统一，用淡橙点缀 ---------- */
+/* ---------- 侧栏天气卡片：中性白卡层级，仅用小面积天气色点缀 ---------- */
 html body .blog_aside__item.blog_weather_aside {
   background: var(--background);
 }
@@ -684,15 +684,15 @@ html body .blog_header__slideout-weather {
   background: var(--background);
 }
 html body .blog_weather {
-  --weather-accent: #e59a63;
-  --weather-soft: #fff6ee;
-  --weather-line: #f4e4d6;
+  --weather-accent: #e5a23d;
+  --weather-soft: #f8fafc;
+  --weather-line: #edf0f4;
   position: relative;
   overflow: hidden;
   min-height: 112px;
   color: var(--main);
   background: var(--background);
-  background: linear-gradient(160deg, var(--weather-soft) 0%, var(--background) 64%);
+  background: linear-gradient(160deg, #fbfcfe 0%, var(--background) 72%);
   font-size: 13px;
 }
 html body .blog_weather__loading {
@@ -776,7 +776,7 @@ html body .blog_weather__temp {
   font-weight: 600;
   line-height: 1;
   letter-spacing: -.02em;
-  color: var(--weather-accent);
+  color: var(--main);
 }
 html body .blog_weather__range {
   font-size: 12px;
@@ -847,11 +847,13 @@ html body .blog_weather__day-temp em {
   font-style: normal;
   color: var(--minor);
 }
-/* 深色模式：保留淡橙色调，避免刺眼 */
+/* 深色模式：使用中性深灰卡片，仅保留低饱和琥珀色图标 */
 html[data-night='night'] body .blog_weather {
-  --weather-accent: #d59a6f;
-  --weather-soft: #2b2119;
-  --weather-line: #3d3025;
+  --weather-accent: #e6b566;
+  --weather-soft: #2a2e35;
+  --weather-line: #383e49;
+  background: #232323;
+  background: linear-gradient(160deg, #282c33 0%, var(--background) 72%);
 }
 
 /* 夜间模式：主题默认隐藏 Logo <img> 并显示一个原版 SVG Logo，
