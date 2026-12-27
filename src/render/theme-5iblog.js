@@ -394,9 +394,9 @@ async function slideoutBlock(ctx) {
     </ul>
     <ul class="blog_header__slideout-menu panel-box">
       <li><a class="link${isIndex ? ' current' : ''}" href="/" title="首页"><span>首页</span></a></li>
+      ${group('页面', pages)}
       ${group('分类', categories)}
       ${group('标签', tags)}
-      ${group('页面', pages)}
     </ul>
   </div>`;
 }

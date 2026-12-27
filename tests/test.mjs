@@ -358,10 +358,10 @@ await test('主题：侧边滑出面板 slideout 对齐 5i.ink', async () => {
   assert.ok(groups.length >= 1, '应至少有手风琴分组');
   const labels = groups.map((g) => g[1]);
 
-  // 分组名称与顺序：分类 → 标签 → 页面（原来的「栏目」已更名为「分类」）
+  // 分组名称与顺序：页面 → 分类 → 标签（原来的「栏目」已更名为「分类」）
   assert.ok(!labels.includes('栏目'), '「栏目」应更名为「分类」');
-  const expected = ['分类', '标签', '页面'].filter((x) => labels.includes(x));
-  assert.deepEqual(labels, expected, `分组顺序应为 分类/标签/页面，实际 ${labels.join('/')}`);
+  const expected = ['页面', '分类', '标签'].filter((x) => labels.includes(x));
+  assert.deepEqual(labels, expected, `分组顺序应为 页面/分类/标签，实际 ${labels.join('/')}`);
   // 只渲染有子项的分组，且每组子项 href 要指向真实路由
   for (const label of labels) {
     const re = new RegExp(`<span>${label}</span>[\\s\\S]*?<ul class="slides panel-body">([\\s\\S]*?)</ul>`);
@@ -736,7 +736,7 @@ await test('留言板默认可用：未建页面时 /guestbook/ 仍返回便签�
   assert.ok(home.includes('href="/guestbook/"'), '导航应始终包含留言板');
 });
 
-await test('主题：侧边面板分组为 分类/标签/页面，且标签链接有效', async () => {
+await test('主题：侧边面板分组为 页面/分类/标签，且标签链接有效', async () => {
   // 先造一篇带标签的文章，确保「标签」分组真的有子项可渲染
   const created = await call('POST', '/admin/post', {
     form: { type: 'post', title: '带标签的文章', text: '正文', status: 'publish', tags: '生活, 技术' },
@@ -767,7 +767,7 @@ await test('主题：侧边面板分组为 分类/标签/页面，且标签链�
   const menu = html.slice(i, html.indexOf('blog_header__searchout', i));
 
   const labels = [...menu.matchAll(/<span>([^<]+)<\/span><svg class="icon"[^>]*width="13" height="13">/g)].map((m) => m[1]);
-  assert.deepEqual(labels, ['分类', '标签', '页面'], `分组应为 分类/标签/页面，实际 ${labels.join('/')}`);
+  assert.deepEqual(labels, ['页面', '分类', '标签'], `分组应为 页面/分类/标签，实际 ${labels.join('/')}`);
 
   // 标签分组的子项必须指向 /tag/<slug>/ 且可访问
   const tagBody = /<span>标签<\/span>[\s\S]*?<ul class="slides panel-body">([\s\S]*?)<\/ul>/.exec(menu);
