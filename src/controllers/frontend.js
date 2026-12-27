@@ -33,6 +33,7 @@ import {
   bumpCommentRate,
   recordSecurityEvent,
 } from '../security.js';
+import { scheduleNotification } from '../notifications.js';
 
 /** 普通评论内容上限（字符） */
 const MAX_COMMENT_LENGTH = 2000;
@@ -640,7 +641,7 @@ async function handleCommentPost(ctx) {
   // 文章作者本人直发，免得自己人也被卡进审核队列。
   const status = ctx.options.commentStatus === 'waiting' && !privileged ? 'waiting' : 'approved';
 
-  await db.createComment({
+  const comment = await db.createComment({
     cid,
     author: login ? login.screenName : author,
     authorId: login ? login.uid : 0,
@@ -653,6 +654,18 @@ async function handleCommentPost(ctx) {
     parent,
     status,
   });
+
+  if (status === 'waiting') {
+    scheduleNotification(ctx, 'comment_pending', {
+      coid: comment?.coid || 0,
+      cid,
+      author: comment?.author || author,
+      postTitle: post.title || '',
+      excerpt: plainExcerpt(text, 180),
+      type: post.type || 'post',
+      slug: post.slug || '',
+    });
+  }
 
   if (!privileged) {
     await bumpCommentRate(db, rateKey, config);

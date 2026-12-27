@@ -1366,6 +1366,35 @@ await test('站点设置：开关组件渲染、三段常展开无折叠、保�
   assert.ok(/name="j_JCommentStatus"[^>]*value="on"[^>]*checked/.test(page), '开：开关应呈选中');
 });
 
+await test('消息通知：系统导航有独立入口，事件设置可保存', async () => {
+  const save = await call('POST', '/admin/notifications', {
+    form: {
+      op: 'settings-save',
+      enabled: 'off',
+      event_comment_pending: 'on',
+      event_auth_locked: 'on',
+      event_security_changed: 'on',
+      event_content_published: 'on',
+    },
+  });
+  assert.equal(save.status, 302);
+  assert.ok(save.headers.get('Location').includes('/admin/notifications'));
+
+  const page = await call('GET', '/admin/notifications').then((r) => r.text());
+  for (const needle of ['消息通知', '待审评论', '登录保护', '安全设置变更', '内容发布', '通用 Webhook', 'Bark']) {
+    assert.ok(page.includes(needle), `消息通知页缺少：${needle}`);
+  }
+  const notifyNav = page.indexOf('href="/admin/notifications"');
+  const securityNav = page.indexOf('href="/admin/security"');
+  assert.ok(notifyNav >= 0 && securityNav >= 0, '系统导航应包含消息通知和安全设置');
+  assert.ok(notifyNav < securityNav, '消息通知应排在安全设置之前');
+
+  const config = JSON.parse(globalThis.BLOG_KV.map.get('opt:notify:config'));
+  assert.equal(config.enabled, false);
+  assert.equal(config.events.comment_pending, true);
+  assert.equal(config.events.content_deleted, false);
+});
+
 await test('仪表盘：站点概览带 GitHub 仓库链接；危险操作走自定义确认弹窗', async () => {
   const dash = await call('GET', '/admin').then((r) => r.text());
   assert.ok(dash.includes('https://github.com/kinga-a/ddeobog'), '概览应有项目仓库地址');

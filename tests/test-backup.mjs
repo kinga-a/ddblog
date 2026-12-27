@@ -100,6 +100,14 @@ function makeDb(initial = {}) {
 const seed = {
   'opt:title': JSON.stringify('测试站点'),
   'opt:backup:webdav': JSON.stringify({ url: 'https://dav.example.com', password: 'secret' }),
+  'opt:notify:config': JSON.stringify({
+    enabled: true,
+    events: { comment_pending: true },
+    channels: [
+      { id: 'hook1', type: 'webhook', name: 'Hook', url: 'https://hook.example.com', secret: 'webhook-secret' },
+      { id: 'bark1', type: 'bark', name: 'Bark', deviceKey: 'bark-device-key' },
+    ],
+  }),
   'post:1': JSON.stringify({ cid: 1, title: '文章一', type: 'post', created: 1, text: '正文' }),
   'post:2': JSON.stringify({ cid: 2, title: '关于', type: 'page', created: 2, text: '页面' }),
   'meta:10': JSON.stringify({ mid: 10, name: '互联网', type: 'category' }),
@@ -148,6 +156,13 @@ test('导出：格式、统计与内容范围', async () => {
   assert.equal(backup.data['pending:xyz'], undefined, '不应导出待验证会话');
   assert.equal(backup.data['opt:backup:webdav'], undefined, '不应导出 WebDAV 密码');
 
+  const notifyConfig = backup.data['opt:notify:config'];
+  assert.equal(notifyConfig.enabled, true);
+  assert.equal(notifyConfig.channels[0].url, 'https://hook.example.com');
+  assert.equal(notifyConfig.channels[0].secret, undefined);
+  assert.equal(notifyConfig.channels[1].deviceKey, undefined);
+  assert.equal(notifyConfig.credentialsStripped, true);
+
   assert.equal(countBackupEntries(backup), Object.keys(backup.data).length);
 });
 
@@ -164,6 +179,29 @@ test('恢复 merge：覆盖同名键并保留其它数据', async () => {
   assert.equal(JSON.parse(target.map.get('post:1')).title, '改过的标题');
   assert.ok(target.map.has('post:9'), 'merge 不应删除备份之外的数据');
   assert.ok(!target.map.has('sess:abc'), '不应写入会话键');
+});
+
+test('恢复通知配置：按渠道 ID 保留本机已有密钥', async () => {
+  const backup = await exportBackup(makeDb(seed));
+  const target = makeDb({
+    'opt:notify:config': JSON.stringify({
+      enabled: false,
+      channels: [
+        { id: 'hook1', type: 'webhook', secret: 'local-webhook-secret' },
+        { id: 'bark1', type: 'bark', deviceKey: 'local-bark-key' },
+      ],
+    }),
+  });
+
+  await importBackup(target, backup, { mode: 'merge' });
+  const saved = JSON.parse(target.map.get('opt:notify:config'));
+
+  assert.equal(saved.enabled, true);
+  assert.equal(saved.channels[0].secret, 'local-webhook-secret');
+  assert.equal(saved.channels[1].deviceKey, 'local-bark-key');
+  assert.equal(saved.credentialsStripped, undefined);
+  assert.equal(saved.channels[0].secretStripped, undefined);
+  assert.equal(saved.channels[1].deviceKeyStripped, undefined);
 });
 
 test('恢复 replace：先清空内容键再写入', async () => {

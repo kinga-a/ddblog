@@ -129,6 +129,7 @@ export default async function onRequest(context) {
       siteUrl: `${url.protocol}//${url.host}`,
       pageSize: options.pageSize,
       csrfToken: auth?.token ? auth.token.slice(0, 16) : '',
+      waitUntil: typeof waitUntil === 'function' ? waitUntil.bind(context) : undefined,
     };
 
     // Owo 表情映射（评论渲染用）

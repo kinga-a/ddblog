@@ -4,7 +4,9 @@ import { createCaptcha, verifyCaptcha, CAPTCHA_AFTER_FAILURES } from '../../auth
 import { verifyPassword } from '../../auth/password.js';
 import { sessionCookie } from '../../auth/session.js';
 import { verifyTotpCounter } from '../../auth/totp.js';
-import { checkLoginLocked, recordLoginFailure, clearLoginFailures, LOGIN_MAX_ATTEMPTS, LOGIN_LOCK_MS, PENDING_TOTP_TTL_MS } from './shared.js';
+import { checkLoginLocked, recordLoginFailure, clearLoginFailures, clientIp, LOGIN_MAX_ATTEMPTS, LOGIN_LOCK_MS, PENDING_TOTP_TTL_MS } from './shared.js';
+import { shortHash } from '../../security.js';
+import { scheduleNotification } from '../../notifications.js';
 
 export async function loginSuccess(db, user) {
   const token = await db.createSession(user.uid, CONFIG.SESSION_TTL);
@@ -131,6 +133,13 @@ export async function startPasswordLogin(ctx, form) {
   const user = (await db.getUserByName(name)) || (await db.getUserByMail(name));
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
     const n = await recordLoginFailure(db, throttle.keys);
+    if (n >= LOGIN_MAX_ATTEMPTS) {
+      scheduleNotification(ctx, 'auth_locked', {
+        username: name,
+        ipHash: shortHash(clientIp(request, env)),
+        attempts: n,
+      });
+    }
     const left = Math.max(0, LOGIN_MAX_ATTEMPTS - n);
     const extra = left > 0 ? `（还可尝试 ${left} 次）` : '';
     const captcha = n >= CAPTCHA_AFTER_FAILURES ? await createCaptcha(env, db) : null;

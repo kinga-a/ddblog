@@ -3,6 +3,7 @@ import { CONFIG } from '../../config.js';
 import { escapeHtml as esc } from '../../render/markdown.js';
 import { adminLayout } from './layout.js';
 import { json, redirect, flashNotice, ADMIN_LIST_PAGE_SIZE, ADMIN_COMMENT_PAGE_SIZE, ADMIN_ATTACHMENT_PAGE_SIZE, html, MSG } from './shared.js';
+import { scheduleNotification } from '../../notifications.js';
 
 export async function postsList(ctx) {
   const { db, url } = ctx;
@@ -338,11 +339,27 @@ export async function savePost(ctx) {
     authorId: user.uid,
   };
 
+  const oldStatus = existing?.status || '';
+  let saved;
   if (cid) {
-    await db.updateContent(cid, data);
+    saved = await db.updateContent(cid, data);
   } else {
-    await db.createContent(data);
+    saved = await db.createContent(data);
   }
+
+  const contentPayload = {
+    cid: saved?.cid || cid,
+    title,
+    type,
+    slug,
+    status: data.status,
+  };
+  if (data.status === 'publish' && (!existing || oldStatus !== 'publish')) {
+    scheduleNotification(ctx, 'content_published', contentPayload);
+  } else if (oldStatus === 'publish' && data.status === 'hidden') {
+    scheduleNotification(ctx, 'content_unpublished', contentPayload);
+  }
+
   return redirect(url, type === 'page' ? '/admin/pages' : '/admin/posts', { msg: slugNotice || 'saved' });
 }
 
@@ -357,6 +374,15 @@ export async function deletePost(ctx) {
     if (row && row.type === 'attachment') back = '/admin/uploads';
     else if (row && row.type === 'page') back = '/admin/pages';
     await db.trashContent(cid, 'admin');
+    if (row && (row.type === 'post' || row.type === 'page')) {
+      scheduleNotification(ctx, 'content_deleted', {
+        cid,
+        id: cid,
+        title: row.title || row.slug || String(cid),
+        type: row.type,
+        slug: row.slug || '',
+      });
+    }
   }
   return redirect(url, back, { msg: 'ok' });
 }

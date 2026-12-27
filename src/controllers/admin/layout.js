@@ -17,6 +17,7 @@ export function adminLayout(ctx, { title, active = '', body = '' }) {
     ]],
     ['系统', [
       ['settings', '站点设置', 'fa-cog'],
+      ['notifications', '消息通知', 'fa-bell'],
       ['backup', '备份恢复', 'fa-database'],
       ['trash', '回收站', 'fa-trash'],
       ['security', '安全设置', 'fa-shield'],
@@ -172,7 +173,7 @@ export function adminLayout(ctx, { title, active = '', body = '' }) {
     if(main){
       var markDirty=function(e){
         var t=e.target;
-        if(t&&t.closest&&t.closest('form[action="/admin/post"],form[action="/admin/settings"]')) dirty=true;
+        if(t&&t.closest&&t.closest('form[action="/admin/post"],form[action="/admin/settings"],form[action="/admin/notifications"]')) dirty=true;
       };
       main.addEventListener('input',markDirty);
       main.addEventListener('change',markDirty);

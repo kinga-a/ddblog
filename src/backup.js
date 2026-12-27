@@ -9,6 +9,9 @@
  * 因此只备份 `file:meta:*` 元数据，恢复后附件记录仍在，二进制需另行迁移。
  */
 import { CONFIG } from './config.js';
+import { NOTIFY_CONFIG_KEY } from './notifications.js';
+
+const NOTIFY_BACKUP_KEY = `opt:${NOTIFY_CONFIG_KEY}`;
 
 export const BACKUP_FORMAT = '5iblog-backup';
 export const BACKUP_VERSION = 1;
@@ -57,6 +60,30 @@ function stripUserSecrets(key, value) {
   return out;
 }
 
+/** 导出消息通知配置时移除 Webhook 签名密钥和 Bark Device Key。 */
+function stripNotificationSecrets(key, value) {
+  if (key !== NOTIFY_BACKUP_KEY || !value || typeof value !== 'object' || !Array.isArray(value.channels)) {
+    return value;
+  }
+  let stripped = false;
+  const channels = value.channels.map((channel) => {
+    if (!channel || typeof channel !== 'object') return channel;
+    const out = { ...channel };
+    if (out.secret) {
+      delete out.secret;
+      out.secretStripped = true;
+      stripped = true;
+    }
+    if (out.deviceKey) {
+      delete out.deviceKey;
+      out.deviceKeyStripped = true;
+      stripped = true;
+    }
+    return out;
+  });
+  return stripped ? { ...value, channels, credentialsStripped: true } : value;
+}
+
 /** 导入时忽略备份中的凭据，改用本机现有凭据（防止恶意备份覆盖登录凭据） */
 async function mergeUserSecrets(db, key, value) {
   if (!key.startsWith('user:') || !value || typeof value !== 'object') return value;
@@ -78,6 +105,38 @@ async function mergeUserSecrets(db, key, value) {
   return out;
 }
 
+/** 恢复通知配置时，按渠道 ID 保留本机已有密钥，避免备份文件携带第三方凭据。 */
+async function mergeNotificationSecrets(db, key, value) {
+  if (key !== NOTIFY_BACKUP_KEY || !value || typeof value !== 'object' || !Array.isArray(value.channels)) {
+    return value;
+  }
+  let existing = null;
+  try {
+    const raw = await db.kv.get(key, 'text');
+    existing = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch {
+    existing = null;
+  }
+  const oldChannels = new Map(
+    Array.isArray(existing?.channels) ? existing.channels.map((channel) => [channel.id, channel]) : []
+  );
+  const channels = value.channels.map((channel) => {
+    if (!channel || typeof channel !== 'object') return channel;
+    const out = { ...channel };
+    delete out.secretStripped;
+    delete out.deviceKeyStripped;
+    const old = oldChannels.get(out.id);
+    if (old) {
+      if (!out.secret && old.secret) out.secret = old.secret;
+      if (!out.deviceKey && old.deviceKey) out.deviceKey = old.deviceKey;
+    }
+    return out;
+  });
+  const out = { ...value, channels };
+  delete out.credentialsStripped;
+  return out;
+}
+
 /** 读取一组键，尽力把 JSON 解析回对象；解析失败保留原始字符串 */
 async function readValues(kv, keys) {
   const out = {};
@@ -95,7 +154,8 @@ async function readValues(kv, keys) {
     for (const [key, raw] of values) {
       if (raw === null || raw === undefined) continue;
       try {
-        out[key] = stripUserSecrets(key, JSON.parse(raw));
+        const parsed = JSON.parse(raw);
+        out[key] = stripNotificationSecrets(key, stripUserSecrets(key, parsed));
       } catch {
         out[key] = raw;
       }
@@ -200,7 +260,8 @@ export async function importBackup(db, obj, { mode = 'merge' } = {}) {
     for (let i = 0; i < ordered.length; i += BATCH) {
       const chunk = ordered.slice(i, i + BATCH);
       for (const [key, value] of chunk) {
-        const prepared = await mergeUserSecrets(db, key, value);
+        let prepared = await mergeUserSecrets(db, key, value);
+        prepared = await mergeNotificationSecrets(db, key, prepared);
         // 导出时所有值都经过 JSON.parse，字符串也必须以 JSON 字符串写回，
         // 否则 opt:title/theme 会变成裸文本，导致 getOptions 解析失败、全站 500。
         await db.kv.putJSON(key, prepared);

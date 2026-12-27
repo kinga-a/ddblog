@@ -1,6 +1,7 @@
 import { securityPage } from './admin/security.js';
 import { backupPage, backupAction } from './admin/backup.js';
 import { settingsPage, saveSettings } from './admin/settings.js';
+import { notificationsPage, notificationAction } from './admin/notifications.js';
 import { postsList, pagesList, pageOrderAction, postEditor, savePost, deletePost } from './admin/content.js';
 import { loginSuccess, loginPage, doLogin, completeTotpLogin, startPasswordLogin } from './admin/auth.js';
 import { adminLayout } from './admin/layout.js';
@@ -29,6 +30,7 @@ import { mcpClientExample, loadMcpServers, saveMcpServers, mcpTokenFields, sha25
 import { exportBackup, importBackup, isBackupKey, backupFileName } from '../backup.js';
 import { gzipBytes, gunzipBytes, isGzip } from '../backup-gzip.js';
 import { encryptBackup, decryptBackup, isEncryptedBackup } from '../backup-crypto.js';
+import { scheduleNotification } from '../notifications.js';
 import {
   normalizeConfig,
   listBackups,
@@ -76,6 +78,7 @@ const ADMIN_POST_ROUTES = new Map([
   ['upload-image', uploadImageJson],
   ['preview', previewMarkdownAction],
   ['settings', saveSettings],
+  ['notifications', notificationAction],
   ['backup', backupAction],
   ['trash', trashAction],
   ['security', securityAction],
@@ -91,6 +94,7 @@ const ADMIN_GET_ROUTES = new Map([
   ['comments', commentsPage],
   ['uploads', uploadsPage],
   ['settings', settingsPage],
+  ['notifications', notificationsPage],
   ['backup', backupPage],
   ['trash', trashPage],
   ['security', securityPage],
@@ -653,6 +657,7 @@ async function enableTotp(ctx, form) {
   }
   await db.updateUser(user.uid, { totpEnabled: true, totpSecret: secret, sessionVersion: (Number(user.sessionVersion) || 0) + 1 });
   await db.setOption(`totpPending:${user.uid}`, null);
+  scheduleNotification(ctx, 'security_changed', { item: '开启两步验证' });
   return redirect(url, '/admin/security', { msg: 'saved' });
 }
 
@@ -663,6 +668,7 @@ async function disableTotp(ctx, form) {
     return redirect(url, '/admin/security', { msg: 'err' });
   }
   await db.updateUser(user.uid, { totpEnabled: false, totpSecret: null, sessionVersion: (Number(user.sessionVersion) || 0) + 1 });
+  scheduleNotification(ctx, 'security_changed', { item: '关闭两步验证' });
   return redirect(url, '/admin/security', { msg: 'ok' });
 }
 
@@ -677,6 +683,7 @@ async function changePassword(ctx, form) {
   const { hashPassword } = await import('../auth/password.js');
   const sessionVersion = (Number(user.sessionVersion) || 0) + 1;
   await db.updateUser(user.uid, { passwordHash: await hashPassword(p1), sessionVersion });
+  scheduleNotification(ctx, 'security_changed', { item: '管理员密码' });
   return redirect(url, '/admin/login', { msg: 'relogin' });
 }
 
@@ -714,6 +721,7 @@ async function addMcpServer(ctx, form) {
     createdAt: Math.floor(Date.now() / 1000),
   });
   await saveMcpServers(db, servers);
+  scheduleNotification(ctx, 'security_changed', { item: `新增 MCP 令牌：${servers[servers.length - 1]?.name || ''}` });
   return redirect(url, '/admin/security', { msg: 'saved', reveal: await stashMcpReveal(db, token) });
 }
 
@@ -751,14 +759,17 @@ async function updateMcpServer(ctx, form) {
     enabled: form.getAll('enabled').pop() === 'on',
   };
   await saveMcpServers(db, servers);
+  scheduleNotification(ctx, 'security_changed', { item: `更新 MCP 令牌：${servers[index]?.name || ''}` });
   return redirect(url, '/admin/security', { msg: 'saved' });
 }
 
 async function deleteMcpServer(ctx, form) {
   const { db, url } = ctx;
   const id = String(form.get('id') || '');
+  const current = (await loadMcpServers(db)).find((server) => server.id === id);
   const servers = (await loadMcpServers(db)).filter((server) => server.id !== id);
   await saveMcpServers(db, servers);
+  scheduleNotification(ctx, 'security_changed', { item: `删除 MCP 令牌：${current?.name || id}` });
   return redirect(url, '/admin/security', { msg: 'ok' });
 }
 
@@ -773,6 +784,7 @@ async function generateMcpTokenFor(ctx, form) {
   const { token: _legacyDrop, ...rest } = servers[index];
   servers[index] = { ...rest, ...(await mcpTokenFields(token)) };
   await saveMcpServers(db, servers);
+  scheduleNotification(ctx, 'security_changed', { item: `重置 MCP 令牌：${servers[index]?.name || ''}` });
   return redirect(url, '/admin/security', { msg: 'token', reveal: await stashMcpReveal(db, token) });
 }
 
