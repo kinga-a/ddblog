@@ -1383,11 +1383,19 @@ await test('消息通知：系统导航有独立入口，事件设置可保存',
   const page = await call('GET', '/admin/notifications').then((r) => r.text());
   for (const needle of [
     '消息通知', '待审评论', '登录保护', '安全设置变更', '内容发布', '通用 Webhook', 'Bark',
-    'data-fields="bark"', 'name="deviceKey"', '添加渠道', 'value="test-save"', 'data-notify-dialog', 'data-notify-toggle',
+    'data-fields="bark"', 'name="deviceKey"', '添加渠道', 'data-notify-open="new"',
+    'data-notify-dialog="new"', 'notify-section-actions', 'notify-modal__grip',
+    'value="test-save"', 'data-notify-dialog', 'data-notify-toggle',
   ]) {
     assert.ok(page.includes(needle), `消息通知页缺少：${needle}`);
   }
+  assert.equal(page.includes('class="card notify-add"'), false, '不应再渲染内联添加渠道板块');
   assert.equal(page.includes('仅保存'), false, '添加表单不应展示绕过测试的次要保存按钮');
+
+  const failedPage = await call('GET', `/admin/notifications?add=1&err=${encodeURIComponent('测试未通过，渠道尚未保存')}`).then((r) => r.text());
+  assert.ok(failedPage.includes('notify-dialog-error'), '新增弹窗应展示测试失败原因');
+  assert.ok(failedPage.includes('测试未通过，渠道尚未保存'), '错误文案应显示在弹窗内');
+
   const notifyNav = page.indexOf('href="/admin/notifications"');
   const securityNav = page.indexOf('href="/admin/security"');
   assert.ok(notifyNav >= 0 && securityNav >= 0, '系统导航应包含消息通知和安全设置');

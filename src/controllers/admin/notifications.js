@@ -79,17 +79,54 @@ function channelForm(channel, { isNew = false } = {}) {
     ${webhookFields}
     ${barkFields}
     <div class="notify-form-footer">
-      <div class="form-actions form-actions--start notify-form-actions">
+      <div class="notify-form-actions">
         <button class="btn primary" type="submit" name="intent" value="test-save">${submitLabel}</button>
-        ${isNew ? '' : '<button class="btn notify-modal-cancel" type="button" data-notify-close>取消</button>'}
+        <button class="btn notify-modal-cancel" type="button" data-notify-close>取消</button>
       </div>
       <p class="hint notify-form-note">点击后先发送测试消息，验证通过才会${isNew ? '创建渠道' : '保存修改'}。</p>
     </div>
   </form>`;
 }
 
+function channelDialog(channel, { isNew = false, error = '' } = {}) {
+  const type = channel.type === 'bark' ? 'bark' : 'webhook';
+  const typeLabel = type === 'bark' ? 'Bark' : 'Webhook';
+  const dialogId = isNew ? 'new' : channel.id;
+  const title = isNew ? '添加通知渠道' : `编辑${typeLabel}渠道`;
+  const description = isNew
+    ? '新渠道默认启用；测试通过后保存，之后可在渠道卡片上随时停用。'
+    : '修改密钥时留空表示保留原密钥。';
+  const errorHtml = error
+    ? `<div class="notify-dialog-error" role="alert">
+        <i class="fa fa-exclamation-circle" aria-hidden="true"></i>
+        <span>${esc(error)}</span>
+      </div>`
+    : '';
+
+  return `<dialog class="notify-modal" data-notify-dialog="${esc(dialogId)}" aria-labelledby="notify-dialog-title-${esc(dialogId)}">
+    <div class="notify-modal__panel">
+      <div class="notify-modal__grip" aria-hidden="true"></div>
+      <div class="notify-modal__head">
+        <div>
+          <h2 class="card__title" id="notify-dialog-title-${esc(dialogId)}">${title}</h2>
+          <p class="hint">${description}</p>
+        </div>
+        <button class="notify-modal__close" type="button" data-notify-close aria-label="关闭窗口">
+          <i class="fa fa-times" aria-hidden="true"></i>
+        </button>
+      </div>
+      ${errorHtml}
+      ${channelForm(channel, { isNew })}
+    </div>
+  </dialog>`;
+}
+
 export async function notificationsPage(ctx) {
   const config = await loadNotificationConfig(ctx.db);
+  const queryParams = ctx.url?.searchParams;
+  const dialogError = queryParams?.get('err') || '';
+  const reopenAdd = queryParams?.get('add') === '1';
+  const editDialogId = queryParams?.get('edit') || '';
 
   const eventRows = NOTIFY_EVENTS.map((event) => `<div class="notify-event">
     <div class="notify-event__text">
@@ -147,37 +184,28 @@ export async function notificationsPage(ctx) {
         </form>
       </div>
     </article>
-    <dialog class="notify-modal" data-notify-dialog="${esc(channel.id)}" aria-labelledby="notify-edit-title-${esc(channel.id)}">
-      <div class="notify-modal__panel">
-        <div class="notify-modal__head">
-          <div>
-            <h2 class="card__title" id="notify-edit-title-${esc(channel.id)}">编辑${esc(typeLabel)}渠道</h2>
-            <p class="hint">修改密钥时留空表示保留原密钥。</p>
-          </div>
-          <button class="notify-modal__close" type="button" data-notify-close aria-label="关闭编辑窗口">
-            <i class="fa fa-times" aria-hidden="true"></i>
-          </button>
-        </div>
-        ${channelForm(channel)}
-      </div>
-    </dialog>`;
+    ${channelDialog(channel, { error: editDialogId === channel.id ? dialogError : '' })}`;
   }).join('');
 
   const canAdd = config.channels.length < NOTIFY_CHANNEL_LIMIT;
-  const addPanel = canAdd
-    ? `<section class="card notify-add">
-        <div class="notify-add__head">
-          <div>
-            <h2 class="card__title">添加渠道</h2>
-            <p class="card__intro">新渠道默认启用；保存后也可以在渠道卡片上随时停用。</p>
-          </div>
-          <span class="notify-add__icon"><i class="fa fa-plus" aria-hidden="true"></i></span>
-        </div>
-        ${channelForm({ type: 'webhook', enabled: true }, { isNew: true })}
-      </section>`
-    : `<p class="hint">最多配置 ${NOTIFY_CHANNEL_LIMIT} 个渠道。</p>`;
+  const addButton = canAdd
+    ? `<button class="btn primary notify-add-button" type="button" data-notify-open="new">
+        <i class="fa fa-plus" aria-hidden="true"></i>
+        添加渠道
+      </button>`
+    : `<span class="notify-limit-hint">最多 ${NOTIFY_CHANNEL_LIMIT} 个</span>`;
+  const addError = reopenAdd && canAdd ? dialogError : '';
+  const editErrorChannel = editDialogId
+    ? config.channels.find((channel) => channel.id === editDialogId)
+    : null;
+  const editError = editErrorChannel ? dialogError : '';
+  const addDialog = canAdd
+    ? channelDialog({ type: 'webhook', enabled: true }, { isNew: true, error: addError })
+    : '';
+  const hasDialogError = Boolean(addError || editError);
+  const pageNotice = hasDialogError ? MSG(ctx) : `${MSG(ctx)}${flashNotice(ctx)}`;
 
-  const body = `${MSG(ctx)}${flashNotice(ctx)}
+  const body = `${pageNotice}
   <h1>消息通知</h1>
 
   <section class="card notify-overview">
@@ -202,10 +230,13 @@ export async function notificationsPage(ctx) {
       <h2>通知渠道</h2>
       <p class="hint">测试消息、启停和渠道配置都在这里管理。</p>
     </div>
-    <span class="notify-count">${config.channels.length} / ${NOTIFY_CHANNEL_LIMIT}</span>
+    <div class="notify-section-actions">
+      <span class="notify-count">${config.channels.length} / ${NOTIFY_CHANNEL_LIMIT}</span>
+      ${addButton}
+    </div>
   </div>
-  ${config.channels.length ? `<div class="notify-channel-grid">${channels}</div>` : `<div class="notify-empty">还没有通知渠道，先在下方添加 Webhook 或 Bark。</div>`}
-  ${addPanel}
+  ${config.channels.length ? `<div class="notify-channel-grid">${channels}</div>` : `<div class="notify-empty">还没有通知渠道，点击右上角「添加渠道」配置 Webhook 或 Bark。</div>`}
+  ${addDialog}
 
   <section class="card notify-help">
     <h2 class="card__title">发送说明</h2>
@@ -271,7 +302,9 @@ export async function notificationsPage(ctx) {
 
     document.querySelectorAll('[data-notify-type-select]').forEach(sync);
 
-    var editId=new URLSearchParams(window.location.search).get('edit');
+    var params=new URLSearchParams(window.location.search);
+    if(params.get('add')==='1') openDialog('new');
+    var editId=params.get('edit');
     if(editId) openDialog(editId);
   })();
   </script>`;
@@ -399,11 +432,12 @@ async function sendChannelTest(ctx, channel) {
   });
 }
 
-function testResultRedirect(ctx, channel, result, { persisted = true, editId = '' } = {}) {
+function testResultRedirect(ctx, channel, result, { persisted = true, editId = '', reopenAdd = false } = {}) {
   if (!result.ok) {
     const prefix = persisted ? '渠道已保存，但测试发送失败：' : '测试未通过，渠道尚未保存：';
     const query = { err: `${prefix}${result.error || '未知错误'}`.slice(0, 160) };
     if (editId) query.edit = editId;
+    if (reopenAdd) query.add = '1';
     return redirect(ctx.url, '/admin/notifications', query);
   }
   return redirect(ctx.url, '/admin/notifications', { ok: `测试消息已发送至「${channel.name}」` });
@@ -434,6 +468,7 @@ export async function notificationAction(ctx) {
           return testResultRedirect(ctx, prepared.channel, result, {
             persisted: false,
             editId: isNew ? '' : prepared.channel.id,
+            reopenAdd: isNew,
           });
         }
         const channel = await commitChannel(ctx.db, prepared);
@@ -451,6 +486,9 @@ export async function notificationAction(ctx) {
     return redirect(ctx.url, '/admin/notifications');
   } catch (error) {
     const query = { err: String(error?.message || '保存失败').slice(0, 160) };
+    if (op === 'channel-save') {
+      query.add = '1';
+    }
     if (op === 'channel-update') {
       const editId = String(form.get('id') || '').trim();
       if (editId) query.edit = editId;

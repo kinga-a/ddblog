@@ -344,12 +344,39 @@ test('测试未通过时不会保存新渠道', async () => {
     assert.equal(res.status, 302);
     const location = res.headers.get('Location');
     assert.match(location, /err=/);
+    assert.match(location, /[?&]add=1/);
     assert.doesNotMatch(location, /[?&]ok=/);
     const config = await loadNotificationConfig(db);
     assert.equal(config.channels.length, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('新增渠道参数校验失败时通过 add 参数重开弹窗', async () => {
+  const db = createDb(defaultNotificationConfig());
+  const baseUrl = 'https://blog.example.com/admin/notifications';
+  const form = new FormData();
+  form.set('op', 'channel-save');
+  form.set('intent', 'test-save');
+  form.set('type', 'webhook');
+  form.set('name', '缺少 URL');
+
+  const res = await notificationAction({
+    db,
+    request: new Request(baseUrl, { method: 'POST', body: form }),
+    url: new URL(baseUrl),
+    env: {},
+    options: { title: '测试博客' },
+    siteUrl: 'https://blog.example.com',
+  });
+
+  assert.equal(res.status, 302);
+  const location = res.headers.get('Location');
+  assert.match(location, /err=/);
+  assert.match(location, /[?&]add=1/);
+  const config = await loadNotificationConfig(db);
+  assert.equal(config.channels.length, 0);
 });
 
 test('卡片开关可停用渠道，编辑表单不会覆盖启停状态', async () => {
