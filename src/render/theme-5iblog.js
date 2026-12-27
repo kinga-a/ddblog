@@ -1132,56 +1132,23 @@ export async function renderGuestbookWall(ctx, page) {
   });
 }
 
-/** 关于统计页：mode=about 的独立页面，或没有 slug=about 页面时的兜底 */
-export async function renderAboutPage(ctx, page = null) {
-  const [stat, nav, asideHtml] = await Promise.all([
-    siteCounts(ctx),
-    navMetas(ctx),
-    asideBlock(ctx),
-  ]);
-  const cats = nav.cats;
-  const tags = nav.tags;
+/** /about 页面缺失时的兜底介绍；mode=about 的已发布页面走普通页面渲染 */
+export async function renderAboutPage(ctx) {
   const a = (p) => assetsUrl(ctx.options, p);
-  const title = page?.title || '关于本站';
-  const intro = page?.text
-    ? renderMarkdown(page.text)
-    : `<p>${escapeHtml(ctx.options.description || `${ctx.options.title}，记录技术与生活的一隅。`)}</p>`;
-
-  let commentsHtml = '';
-  const css = [
-    a('assets/css/5iblog.archive.min.css'),
-    a('assets/css/5iblog.census.min.css'),
-  ];
-  const js = [];
-  if (page?.allowComment) {
-    ctx.post = page;
-    commentsHtml = await commentsBlock(ctx, page);
-    css.push(a('assets/css/5iblog.post.min.css'));
-    js.push(a('assets/js/5iblog.post_page.min.js'));
-  }
-
-  ctx.contentBody = `<div class="blog_container blog_page blog_body blog_about-page"><div class="blog_main">
+  const intro = ctx.options.description || `${ctx.options.title}，记录技术与生活的一隅。`;
+  ctx.contentBody = `<div class="blog_container blog_page"><div class="blog_main">
     <section class="blog_panel">
       <div class="blog_panel__head">
-        <h1 class="blog_panel__title">${escapeHtml(title)}</h1>
+        <h1 class="blog_panel__title">关于本站</h1>
       </div>
-      <div class="blog_about__body">${intro}</div>
+      <div class="blog_about__body">
+        <p>${escapeHtml(intro)}</p>
+      </div>
     </section>
-    <div class="blog_census__basic">
-      <div class="blog_census__basic-item list">
-        ${censusCard('文章数', stat.posts, CENSUS_ICONS.post)}
-        ${censusCard('评论数', stat.comments, CENSUS_ICONS.comment)}
-        ${censusCard('分类数', cats.length, CENSUS_ICONS.category)}
-        ${censusCard('标签数', tags.length, CENSUS_ICONS.tag)}
-      </div>
-      <div class="blog_census__basic-item category">${categoryPie(cats)}</div>
-    </div>
-    ${commentsHtml}
-  </div>${asideHtml}</div>`;
+  </div></div>`;
   return await layout(ctx, {
-    title: `${escapeHtml(title)} - ${escapeHtml(ctx.options.title)}`,
-    css,
-    js,
+    title: `关于本站 - ${escapeHtml(ctx.options.title)}`,
+    css: [a('assets/css/5iblog.archive.min.css')],
   });
 }
 

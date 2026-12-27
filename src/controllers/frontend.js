@@ -362,9 +362,6 @@ async function renderSingle(ctx, post) {
   if (post.type === 'page' && post.fields?.mode === 'guestbook') {
     return html(await theme.renderGuestbookWall(ctx, post));
   }
-  if (post.type === 'page' && post.fields?.mode === 'about') {
-    return html(await theme.renderAboutPage(ctx, post));
-  }
   if (post.type === 'page' && post.fields?.mode === 'archive') {
     return html(await theme.renderArchivePage(ctx, post));
   }

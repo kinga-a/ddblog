@@ -135,7 +135,7 @@ export async function postEditor(ctx, kind) {
     '': '普通内容',
     links: 'links（友链卡片）',
     guestbook: 'guestbook（便签留言墙）',
-    about: 'about（关于统计页）',
+    about: 'about（关于介绍页）',
     archive: 'archive（文章归档页）',
   };
 
@@ -175,8 +175,8 @@ export async function postEditor(ctx, kind) {
         <p>整页会渲染为便签留言墙，正文内容作为留言板介绍展示在标题下方。</p>
       </div>
       <div data-help-for="about" hidden>
-        <strong>关于统计页模式</strong>
-        <p>正文作为介绍展示，并显示文章、评论、分类和标签统计；可使用任意缩略名。</p>
+        <strong>关于介绍页模式</strong>
+        <p>用于展示博客或博主自我介绍，正文按普通页面排版；可使用任意缩略名，也可按页面设置开启评论。</p>
       </div>
       <div data-help-for="archive" hidden>
         <strong>文章归档模式</strong>
@@ -210,7 +210,7 @@ export async function postEditor(ctx, kind) {
         <div class="item"><input type="text" name="field_keywords" value="${esc(post?.fields?.keywords || '')}" placeholder="SEO 关键词（keywords，逗号分隔）"></div>
         <div class="item"><input type="text" name="field_description" value="${esc(post?.fields?.description || '')}" placeholder="SEO 描述（description）"></div>
       </div>
-      <div class="hint">5iblog 主题扩展字段：thumb=封面图、abstract=列表摘要、keywords/description=SEO；mode=links 渲染友链卡片，mode=guestbook 渲染留言墙，mode=about 渲染关于统计页，mode=archive 渲染文章归档。about/archive/guestbook 建议用于独立页面。</div>
+      <div class="hint">5iblog 主题扩展字段：thumb=封面图、abstract=列表摘要、keywords/description=SEO；mode=links 渲染友链卡片，mode=guestbook 渲染留言墙，mode=about 渲染关于介绍页，mode=archive 渲染文章归档。about/archive/guestbook 建议用于独立页面。</div>
     </div>
     <button class="btn primary" type="submit">${isNew ? '发布' : '保存修改'}</button>
     <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
