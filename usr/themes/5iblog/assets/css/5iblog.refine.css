@@ -685,14 +685,13 @@ html body .blog_header__slideout-weather {
 }
 html body .blog_weather {
   --weather-accent: #e5a23d;
-  --weather-soft: #f8fafc;
+  --weather-soft: #f3f5f8;
   --weather-line: #edf0f4;
   position: relative;
   overflow: hidden;
   min-height: 112px;
   color: var(--main);
   background: var(--background);
-  background: linear-gradient(160deg, #fbfcfe 0%, var(--background) 72%);
   font-size: 13px;
 }
 html body .blog_weather__loading {
@@ -811,7 +810,7 @@ html body .blog_weather__city {
 }
 html body .blog_weather__days {
   display: flex;
-  background: var(--weather-soft);
+  background: transparent;
   border-top: 1px solid var(--weather-line);
 }
 html body .blog_weather__day {
@@ -847,13 +846,12 @@ html body .blog_weather__day-temp em {
   font-style: normal;
   color: var(--minor);
 }
-/* 深色模式：使用中性深灰卡片，仅保留低饱和琥珀色图标 */
+/* 深色模式：跟随侧栏默认底色，仅保留低饱和琥珀色图标和细分割线 */
 html[data-night='night'] body .blog_weather {
   --weather-accent: #e6b566;
-  --weather-soft: #2a2e35;
+  --weather-soft: #343a45;
   --weather-line: #383e49;
-  background: #232323;
-  background: linear-gradient(160deg, #282c33 0%, var(--background) 72%);
+  background: var(--background);
 }
 
 /* 夜间模式：主题默认隐藏 Logo <img> 并显示一个原版 SVG Logo，
