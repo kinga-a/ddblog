@@ -1383,10 +1383,11 @@ await test('消息通知：系统导航有独立入口，事件设置可保存',
   const page = await call('GET', '/admin/notifications').then((r) => r.text());
   for (const needle of [
     '消息通知', '待审评论', '登录保护', '安全设置变更', '内容发布', '通用 Webhook', 'Bark',
-    'data-fields="bark"', 'name="deviceKey"', '添加并测试',
+    'data-fields="bark"', 'name="deviceKey"', '添加渠道', 'value="test-save"', 'data-notify-dialog', 'data-notify-toggle',
   ]) {
     assert.ok(page.includes(needle), `消息通知页缺少：${needle}`);
   }
+  assert.equal(page.includes('仅保存'), false, '添加表单不应展示绕过测试的次要保存按钮');
   const notifyNav = page.indexOf('href="/admin/notifications"');
   const securityNav = page.indexOf('href="/admin/security"');
   assert.ok(notifyNav >= 0 && securityNav >= 0, '系统导航应包含消息通知和安全设置');

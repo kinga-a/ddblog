@@ -316,3 +316,91 @@ test('新增 Bark 渠道时可保存并立即发送测试', async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test('测试未通过时不会保存新渠道', async () => {
+  const db = createDb(defaultNotificationConfig());
+  const baseUrl = 'https://blog.example.com/admin/notifications';
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('server error', { status: 500 });
+
+  try {
+    const form = new FormData();
+    form.set('op', 'channel-save');
+    form.set('intent', 'test-save');
+    form.set('type', 'webhook');
+    form.set('name', '失败 Hook');
+    form.set('url', 'https://hook.example.com/fail');
+    form.set('secret', 'abc');
+
+    const res = await notificationAction({
+      db,
+      request: new Request(baseUrl, { method: 'POST', body: form }),
+      url: new URL(baseUrl),
+      env: {},
+      options: { title: '测试博客' },
+      siteUrl: 'https://blog.example.com',
+    });
+
+    assert.equal(res.status, 302);
+    const location = res.headers.get('Location');
+    assert.match(location, /err=/);
+    assert.doesNotMatch(location, /[?&]ok=/);
+    const config = await loadNotificationConfig(db);
+    assert.equal(config.channels.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('卡片开关可停用渠道，编辑表单不会覆盖启停状态', async () => {
+  const initial = defaultNotificationConfig();
+  initial.channels = [{
+    id: 'ch_toggle',
+    type: 'bark',
+    name: '我的 Bark',
+    enabled: true,
+    server: 'https://bark.example.com',
+    deviceKey: 'device-key',
+    createdAt: 1,
+  }];
+  const db = createDb(initial);
+  const baseUrl = 'https://blog.example.com/admin/notifications';
+  const call = async (form) => notificationAction({
+    db,
+    request: new Request(baseUrl, { method: 'POST', body: form }),
+    url: new URL(baseUrl),
+    env: {},
+    options: { title: '测试博客' },
+    siteUrl: 'https://blog.example.com',
+  });
+
+  const offForm = new FormData();
+  offForm.set('op', 'channel-toggle');
+  offForm.set('id', 'ch_toggle');
+  const offRes = await call(offForm);
+  assert.equal(offRes.status, 302);
+  let config = await loadNotificationConfig(db);
+  assert.equal(config.channels[0].enabled, false);
+
+  const editForm = new FormData();
+  editForm.set('op', 'channel-update');
+  editForm.set('id', 'ch_toggle');
+  editForm.set('type', 'bark');
+  editForm.set('name', '改名 Bark');
+  editForm.set('server', 'https://bark.example.com');
+  editForm.set('deviceKey', '');
+  await call(editForm);
+
+  config = await loadNotificationConfig(db);
+  assert.equal(config.channels[0].name, '改名 Bark');
+  assert.equal(config.channels[0].enabled, false);
+  assert.equal(config.channels[0].deviceKey, 'device-key');
+
+  const onForm = new FormData();
+  onForm.set('op', 'channel-toggle');
+  onForm.set('id', 'ch_toggle');
+  onForm.set('enabled', 'on');
+  await call(onForm);
+  config = await loadNotificationConfig(db);
+  assert.equal(config.channels[0].enabled, true);
+});
