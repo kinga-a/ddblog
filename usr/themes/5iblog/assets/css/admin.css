@@ -3196,3 +3196,446 @@ html.theme-transition body * {
   .notify-switch__state { display: none; }
   .notify-channel { padding: 16px; }
 }
+
+/* ============================================================
+   UI 精修第一批：布局节奏、按钮权重、表格操作与卡片层级
+   仅调整表现层；类名、表单结构和业务交互保持不变。
+   ============================================================ */
+:root {
+  --space-5: 20px;
+  --space-8: 32px;
+}
+
+.main {
+  padding: 28px clamp(20px, 2.4vw, 40px) 96px;
+}
+
+.page-head {
+  margin-bottom: 20px;
+}
+.page-head h1 {
+  font-size: 22px;
+  line-height: 1.25;
+}
+.page-head .btn.primary {
+  min-height: 38px;
+  padding: 8px 18px;
+}
+
+.card {
+  padding: 22px 24px;
+  margin-bottom: 18px;
+}
+.card__title {
+  font-size: 15.5px;
+}
+
+/* 按钮默认去掉“每个都浮起”的阴影和位移，仅主按钮保留轻投影 */
+.btn {
+  box-shadow: none;
+}
+.btn:hover {
+  transform: none;
+  box-shadow: var(--sh-1);
+}
+.btn.primary {
+  box-shadow: 0 1px 2px rgba(18, 18, 24, .14), 0 8px 20px -12px rgba(18, 18, 24, .42);
+}
+.btn.primary:hover {
+  box-shadow: 0 2px 6px rgba(18, 18, 24, .16), 0 12px 26px -14px rgba(18, 18, 24, .5);
+}
+.btn:active {
+  transform: scale(.99);
+}
+.btn:disabled,
+.btn[disabled] {
+  opacity: .45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.form-actions {
+  gap: 10px;
+  margin-top: 20px;
+}
+.form-actions .btn.primary {
+  min-width: 112px;
+}
+
+/* 表格：标题作为主信息，行内操作降级为轻量文字按钮 */
+th,
+td {
+  padding-left: 14px;
+  padding-right: 14px;
+}
+tbody td:nth-child(2) > a:not(.badge) {
+  color: var(--ink);
+  font-weight: 600;
+}
+tbody td:nth-child(2) > a:not(.badge):hover {
+  color: var(--accent-ink);
+}
+tbody td:last-child {
+  white-space: nowrap;
+}
+tbody td .btn.sm:not(.primary) {
+  min-height: 30px;
+  padding: 4px 9px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+tbody td .btn.sm:not(.primary):hover {
+  border-color: transparent;
+  background: var(--surface-3);
+  color: var(--ink);
+  box-shadow: none;
+}
+tbody td .btn.sm.danger {
+  color: var(--danger);
+}
+tbody td .btn.sm.danger:hover {
+  border-color: transparent;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+tbody td .btn.primary.sm {
+  min-height: 34px;
+  padding: 6px 14px;
+}
+tbody td form {
+  margin-right: 2px;
+}
+tbody td[colspan] {
+  padding: 46px 20px;
+  text-align: center;
+  color: var(--ink-4);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+.table-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  text-align: center;
+}
+.table-empty--card {
+  padding: 38px 16px;
+}
+.table-empty strong {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.table-empty span {
+  line-height: 1.7;
+}
+.table-empty .btn {
+  margin-top: 8px;
+}
+
+/* 仪表盘：减少卡片悬浮暗示，快捷入口更像导航而不是输入框 */
+.dash-hero {
+  margin-bottom: 18px;
+}
+.dash-stats {
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.dash-stats .stat {
+  min-height: 108px;
+  padding: 16px 18px;
+}
+.stat:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--sh-2);
+}
+.dash-quick {
+  gap: 10px;
+}
+.dash-quick__item {
+  min-height: 44px;
+  padding: 9px 12px;
+  border-color: transparent;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.dash-quick__item:hover {
+  transform: none;
+  border-color: transparent;
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+.dash-card:hover {
+  transform: none;
+  border-color: var(--line-soft);
+  box-shadow: var(--sh-1);
+}
+
+/* 设置页：表单面板不是可点击卡片，去掉 hover 上浮；统一底部操作条 */
+.settings-panel {
+  padding: 22px 24px;
+}
+.settings-panel:hover {
+  border-color: var(--line-soft);
+  box-shadow: var(--sh-1);
+  transform: none;
+}
+.settings-panel__head {
+  margin-bottom: 18px;
+}
+.settings-grid {
+  gap: 16px 18px;
+}
+.settings-actions {
+  padding: 8px;
+  border-radius: 14px;
+}
+.settings-actions .btn {
+  min-width: 112px;
+}
+
+.dash-stats--core {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .dash-stats--core {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (pointer: coarse) {
+  tbody td .btn.sm:not(.primary),
+  tbody td .btn.primary.sm {
+    min-height: var(--control-h-xl);
+    padding: 8px 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  .main {
+    padding: 58px 14px calc(88px + env(safe-area-inset-bottom));
+  }
+  .page-head {
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .page-head h1 {
+    font-size: 19px;
+  }
+  .page-head .btn.primary {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+  .card {
+    padding: 18px 16px;
+  }
+  .settings-panel {
+    padding: 18px 16px;
+  }
+  .form-actions .btn.primary {
+    min-width: 0;
+  }
+  .settings-actions .btn {
+    min-width: 0;
+  }
+  tbody td[colspan] {
+    padding: 32px 16px;
+  }
+}
+
+/* ============================================================
+   UI 精修第二批：编辑器、评论筛选、通知空状态、备份风险区、安全分组
+   ============================================================ */
+
+/* 编辑器：长表单底部操作条常驻，避免保存按钮散落在长页面末尾 */
+.editor-actions {
+  position: sticky;
+  bottom: 16px;
+  z-index: 20;
+  margin-top: 22px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: var(--sh-2);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.editor-actions .btn {
+  min-width: 104px;
+}
+.editor-actions .btn.primary {
+  min-width: 128px;
+}
+
+/* 评论审核开关与筛选 tabs */
+.moderation-form {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.moderation-form__text {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.filter-tabs {
+  display: inline-flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 4px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.filter-tabs a {
+  padding: 7px 14px;
+  border-radius: 9px;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.filter-tabs a:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+.filter-tabs a.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--sh-1);
+}
+
+/* 通知空渠道：说明与主动作居中 */
+.notify-empty--action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 40px 20px;
+  text-align: center;
+}
+.notify-empty--action strong {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.notify-empty--action .btn {
+  margin-top: 8px;
+}
+
+/* 备份恢复：高风险操作与普通导出区分 */
+.backup-danger {
+  border-color: color-mix(in srgb, var(--danger) 24%, var(--line));
+}
+.backup-danger__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.backup-danger__head .card__intro {
+  margin: 4px 0 0;
+}
+.backup-danger__icon {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 16px;
+}
+.backup-danger__confirm {
+  margin: 14px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 22%, var(--line-soft));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--danger-soft) 48%, var(--surface));
+}
+.backup-danger__submit {
+  min-width: 128px;
+}
+.backup-danger__submit:hover {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+/* 二次确认弹窗的最终危险按钮使用实心红 */
+.ui-modal__actions .btn.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+.ui-modal__actions .btn.danger:hover {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 88%, #000);
+  color: #fff;
+}
+
+/* 安全页：TOTP 与密码在桌面端并排，绑定二维码时自动占满 */
+.security-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.security-grid > .card {
+  margin-bottom: 0;
+}
+.security-grid--bind {
+  grid-template-columns: 1fr;
+}
+.password-card .pwd-grid {
+  grid-template-columns: 1fr;
+}
+
+@media (max-width: 980px) {
+  .security-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .editor-actions {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    padding: 8px;
+  }
+  .editor-actions .btn,
+  .editor-actions .btn.primary {
+    flex: 1;
+    min-width: 0;
+    min-height: 48px;
+  }
+  .filter-tabs {
+    display: flex;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .filter-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .filter-tabs a {
+    flex: 0 0 auto;
+  }
+  .backup-danger__head {
+    gap: 10px;
+  }
+  .backup-danger__icon {
+    width: 32px;
+    height: 32px;
+  }
+}

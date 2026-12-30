@@ -651,9 +651,26 @@ await test('后台仪表盘', async () => {
   const html = await res.text();
   assert.ok(html.includes('仪表盘'));
   assert.ok(html.includes('文章'));
+  assert.ok(html.includes('dash-stats--core'), '核心指标区应使用收敛后的四卡布局');
+  assert.equal((html.match(/<a class="stat"/g) || []).length, 4, '仪表盘首屏只保留四个核心指标');
+  assert.ok(html.includes('/admin/comments?status=waiting'), '待审核指标应链接到筛选后的评论列表');
+  assert.match(html, /admin\.css\?v=[^"]*ui-batch\d+/, '后台 CSS 应使用 UI 批次缓存版本');
+});
+
+await test('后台空页面列表显示说明和创建入口', async () => {
+  const res = await call('GET', '/admin/pages');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(html.includes('table-empty--card'), '空列表应使用完整空状态，而不是只显示表头');
+  assert.ok(html.includes('还没有独立页面'));
+  assert.ok(html.includes('href="/admin/page"'));
 });
 
 await test('后台撰写文章（Markdown + 分类标签 + 字段）', async () => {
+  const formRes = await call('GET', '/admin/post?type=post');
+  assert.equal(formRes.status, 200);
+  assert.ok((await formRes.text()).includes('editor-actions'), '编辑器底部操作区应有统一吸底样式钩子');
+
   const res = await call('POST', '/admin/post', {
     form: {
       type: 'post', title: '第二篇文章',
@@ -1003,7 +1020,10 @@ await test('图片懒加载：缩略图走 lazysizes（lazyload + data-src）', 
 await test('评论管理页', async () => {
   const res = await call('GET', '/admin/comments');
   assert.equal(res.status, 200);
-  assert.ok((await res.text()).includes('张三'));
+  const html = await res.text();
+  assert.ok(html.includes('张三'));
+  assert.ok(html.includes('filter-tabs'), '评论状态筛选应使用统一标签组');
+  assert.ok(html.includes('moderation-form'), '审核开关应使用统一设置行布局');
 });
 
 await test('评论审核开关：评论管理页可开关，开启后访客评论先待审、通过才显示', async () => {
@@ -1042,6 +1062,14 @@ await test('评论审核开关：评论管理页可开关，开启后访客评�
   // 关掉审核恢复直发
   await call('POST', '/admin/comment-moderation', { form: { moderation: 'off' } });
   assert.equal(await globalThis.BLOG_KV.get('opt:commentStatus', 'json'), 'approved', '关闭后选项应为 approved');
+});
+
+await test('安全页将两步验证与密码表单分组展示', async () => {
+  const res = await call('GET', '/admin/security');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(html.includes('security-grid'), '应使用安全设置分组网格');
+  assert.ok(html.includes('password-card'), '密码卡片应有独立布局钩子');
 });
 
 await test('后台 MCP 卡片：端点、掩码令牌、一次性新令牌展示', async () => {
@@ -1123,6 +1151,8 @@ await test('备份页：统计、导出、导入与 WebDAV 表单齐全', async 
   }
   assert.ok(html.includes('name="file"'), '应提供导入文件选择框');
   assert.ok(html.includes('name="confirm"'), '恢复前应要求确认');
+  assert.ok(html.includes('backup-danger'), '恢复区应使用独立风险样式');
+  assert.match(html, /<button class="btn danger backup-danger__submit"[^>]*>开始恢复<\/button>/);
 });
 
 await test('备份导出：附件下载、合法 JSON、不含会话与 WebDAV 密码', async () => {

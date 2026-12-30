@@ -72,7 +72,7 @@ export async function backupPage(ctx) {
     .join('');
 
   const body = `${flashNotice(ctx)}
-  <h1>备份恢复</h1>
+  <div class="page-head"><h1>备份恢复</h1></div>
 
   <div class="card">
     <h3 class="card__title">整体备份</h3>
@@ -90,8 +90,14 @@ export async function backupPage(ctx) {
     </form>
   </div>
 
-  <div class="card">
-    <h3 class="card__title">从文件恢复</h3>
+  <div class="card backup-danger">
+    <div class="backup-danger__head">
+      <span class="backup-danger__icon" aria-hidden="true"><i class="fa fa-exclamation-triangle"></i></span>
+      <div>
+        <h3 class="card__title">从文件恢复</h3>
+        <p class="card__intro">恢复会覆盖同名数据；选择「覆盖」时影响范围更大，请确认备份文件正确。</p>
+      </div>
+    </div>
     <form method="post" action="/admin/backup" enctype="multipart/form-data" data-backup-import>
       <input type="hidden" name="op" value="import">
       <div class="row">
@@ -103,8 +109,12 @@ export async function backupPage(ctx) {
       </div>
       <p class="hint" data-backup-file>选择文件后会显示大小</p>
       <div class="item"><label>备份密码（加密备份必填）</label><input type="password" name="password" autocomplete="off" placeholder="未加密备份可留空"></div>
-      <div class="item"><label class="check-inline"><input type="checkbox" name="confirm" value="1" required> 我已知晓恢复会修改现有数据</label></div>
-      <button class="btn primary" type="submit">开始恢复</button>
+      <div class="backup-danger__confirm">
+        <label class="check-inline"><input type="checkbox" name="confirm" value="1" required> 我已知晓恢复会修改现有数据</label>
+      </div>
+      <div class="form-actions form-actions--start">
+        <button class="btn danger backup-danger__submit" type="submit">开始恢复</button>
+      </div>
       <p class="hint">推荐导出时勾选 gzip；压缩后仍超过 950KB 请使用 WebDAV 恢复。恢复失败会尽量回滚，不会先清空现有数据。</p>
     </form>
     <script>
