@@ -107,7 +107,7 @@ export async function securityPage(ctx) {
           <span><strong>自定义权限</strong><small>按模块和单个工具授权，未勾选的工具不会暴露给客户端</small></span>
         </label>
       </div>
-      <fieldset class="mcp-perms__panel" data-mcp-perm-panel${all ? ' disabled' : ''}>
+      <fieldset class="mcp-perms__panel" data-mcp-perm-panel${all ? ' disabled hidden' : ''}>
         <div class="mcp-perms__toolbar">
           <span class="mcp-perms__count" data-mcp-selected-count>已选 ${selectedCount} 项</span>
           <div class="mcp-perms__presets">
@@ -162,7 +162,10 @@ export async function securityPage(ctx) {
       var panel = form.querySelector('[data-mcp-perm-panel]');
       var custom = form.querySelector('input[name="perm_mode"][value="custom"]');
       var count = form.querySelector('[data-mcp-selected-count]');
-      if (panel && custom) panel.disabled = !custom.checked;
+      if (panel && custom) {
+        panel.disabled = !custom.checked;
+        panel.hidden = !custom.checked;
+      }
       form.querySelectorAll('[data-mcp-group]').forEach(syncGroup);
       if (count) {
         var selected = form.querySelectorAll('input[name="perms"]:checked').length;
@@ -191,12 +194,90 @@ export async function securityPage(ctx) {
       });
       syncForm(form);
     });
+    function openDialog(id) {
+      var dialog = document.querySelector('[data-mcp-dialog="' + CSS.escape(id) + '"]');
+      if (dialog && !dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
+    }
+    function closeDialog(dialog) {
+      if (dialog && dialog.open) dialog.close();
+    }
+
+    document.addEventListener('click', function (event) {
+      var openButton = event.target.closest && event.target.closest('[data-mcp-open]');
+      if (openButton) {
+        openDialog(openButton.getAttribute('data-mcp-open'));
+        return;
+      }
+      var addButton = event.target.closest && event.target.closest('[data-mcp-add]');
+      if (addButton) {
+        openDialog('new');
+        return;
+      }
+      var closeButton = event.target.closest && event.target.closest('[data-mcp-close]');
+      if (closeButton) {
+        closeDialog(closeButton.closest('dialog[data-mcp-dialog]'));
+        return;
+      }
+      if (event.target.matches && event.target.matches('dialog[data-mcp-dialog]')) {
+        closeDialog(event.target);
+      }
+    });
+
     document.querySelectorAll('[data-mcp-perms]').forEach(function (box) {
       var form = box.closest('form');
       if (form) syncForm(form);
     });
   })();
   </script>`;
+
+  const mcpFormFields = (server, { isNew = false } = {}) => `
+    <input type="hidden" name="op" value="${isNew ? 'mcp-add' : 'mcp-update'}">
+    ${isNew ? '' : `<input type="hidden" name="id" value="${esc(server.id)}">`}
+    <div class="mcp-form-grid">
+      <div class="item">
+        <label>名称</label>
+        <input type="text" name="name" value="${esc(server.name || '')}" maxlength="40" placeholder="例如：Claude Desktop">
+      </div>
+      <div class="item">
+        <label>备注</label>
+        <input type="text" name="remark" value="${esc(server.remark || '')}" maxlength="80" placeholder="用途说明，可留空">
+      </div>
+      <div class="item">
+        <label>状态</label>
+        ${onOffSelect('enabled', server.enabled === false ? 'off' : 'on')}
+      </div>
+    </div>
+    <div class="item">
+      <label>访问令牌</label>
+      <input type="text" name="token" value="${isNew ? '' : esc(server.token || '')}" autocomplete="off" placeholder="${isNew ? '留空自动生成 mcp_...' : (server.tokenHash ? '已加密存储，留空表示不修改' : '留空表示不修改')}">
+    </div>
+    <div class="item mcp-perm-item">
+      <label>MCP 权限</label>
+      ${permissionFields(server)}
+    </div>`;
+
+  const mcpDialog = ({ id, formId = '', title, description, submitLabel, server, isNew = false }) => `
+    <dialog class="mcp-modal" data-mcp-dialog="${esc(id)}" aria-labelledby="mcp-dialog-title-${esc(id)}">
+      <form method="post" action="/admin/security" class="mcp-modal__panel"${formId ? ` id="${esc(formId)}"` : ''}>
+        <div class="mcp-modal__grip" aria-hidden="true"></div>
+        <header class="mcp-modal__head">
+          <div>
+            <h2 class="card__title" id="mcp-dialog-title-${esc(id)}">${esc(title)}</h2>
+            <p class="hint">${esc(description)}</p>
+          </div>
+          <button class="mcp-modal__close" type="button" data-mcp-close aria-label="关闭窗口">
+            <i class="fa fa-times" aria-hidden="true"></i>
+          </button>
+        </header>
+        <div class="mcp-modal__body">
+          ${mcpFormFields(server, { isNew })}
+        </div>
+        <footer class="mcp-modal__footer">
+          <button class="btn" type="button" data-mcp-close>取消</button>
+          <button class="btn primary" type="submit">${esc(submitLabel)}</button>
+        </footer>
+      </form>
+    </dialog>`;
 
   const serverCard = (server) => {
     const enabled = server.enabled !== false;
@@ -228,45 +309,41 @@ export async function securityPage(ctx) {
       <span>${server.createdAt ? new Date(server.createdAt * 1000).toLocaleString('zh-CN') : '旧版令牌'}</span>
       <span>${tokenLen ? `${tokenLen} 位` : '无令牌'}${hasHash ? ' · 已加密存储' : ''}</span>
     </div>
-    <details class="mcp-edit">
-      <summary>编辑配置</summary>
-      <form method="post" action="/admin/security">
-        <input type="hidden" name="op" value="mcp-update">
+    <div class="mcp-card__ops">
+      <button class="btn sm primary" type="button" data-mcp-open="${esc(server.id)}">
+        <i class="fa fa-pencil" aria-hidden="true"></i>
+        编辑配置
+      </button>
+      <form method="post" action="/admin/security" data-confirm="重新生成后旧令牌立即失效，确定继续？">
+        <input type="hidden" name="op" value="mcp-generate">
         <input type="hidden" name="id" value="${esc(server.id)}">
-        <div class="item"><label>名称</label><input type="text" name="name" value="${esc(server.name || '')}" maxlength="40"></div>
-        <div class="item"><label>备注</label><input type="text" name="remark" value="${esc(server.remark || '')}" maxlength="80" placeholder="例如：给 Cursor 用"></div>
-        <div class="item"><label>状态</label>${onOffSelect('enabled', server.enabled === false ? 'off' : 'on')}</div>
-        <div class="item"><label>访问令牌</label><input type="text" name="token" value="${esc(token)}" autocomplete="off" ${hasHash ? 'placeholder="已加密存储，留空表示不修改"' : ''}></div>
-        <div class="item mcp-perm-item">
-          <label>MCP 权限</label>
-          ${permissionFields(server)}
-        </div>
-        <div class="form-actions form-actions--start"><button class="btn primary" type="submit">保存修改</button></div>
+        <button class="btn sm" type="submit">重新生成</button>
       </form>
-      <div class="mcp-card__ops">
-        <form method="post" action="/admin/security" data-confirm="重新生成后旧令牌立即失效，确定继续？"><input type="hidden" name="op" value="mcp-generate"><input type="hidden" name="id" value="${esc(server.id)}"><button class="btn sm" type="submit">重新生成</button></form>
-        <form method="post" action="/admin/security" data-confirm="确定删除这个 MCP 令牌？"><input type="hidden" name="op" value="mcp-delete"><input type="hidden" name="id" value="${esc(server.id)}"><button class="btn sm danger" type="submit">删除</button></form>
-      </div>
-    </details>
-  </div>`;
+      <form method="post" action="/admin/security" data-confirm="确定删除这个 MCP 令牌？">
+        <input type="hidden" name="op" value="mcp-delete">
+        <input type="hidden" name="id" value="${esc(server.id)}">
+        <button class="btn sm danger" type="submit">删除</button>
+      </form>
+    </div>
+  </div>
+  ${mcpDialog({
+    id: server.id,
+    title: '编辑 MCP 配置',
+    description: '修改名称、令牌状态和工具权限；令牌留空表示保持不变。',
+    submitLabel: '保存修改',
+    server,
+  })}`;
   };
 
-  const addPanel = `<div class="mcp-add" id="mcp-add-form"${mcpServers.length ? ' hidden' : ''}>
-    <form method="post" action="/admin/security">
-      <input type="hidden" name="op" value="mcp-add">
-      <div class="mcp-add__grid">
-        <div class="item"><label>名称</label><input type="text" name="name" maxlength="40" placeholder="例如：Claude Desktop"></div>
-        <div class="item"><label>备注</label><input type="text" name="remark" maxlength="80" placeholder="用途说明，可留空"></div>
-        <div class="item"><label>状态</label>${onOffSelect('enabled', 'on')}</div>
-      </div>
-      <div class="item"><label>令牌</label><input type="text" name="token" autocomplete="off" placeholder="留空自动生成 mcp_..."></div>
-      <div class="item mcp-perm-item">
-        <label>MCP 权限</label>
-        ${permissionFields({ permissions: MCP_READ_TOOL_NAMES })}
-      </div>
-      <div class="form-actions form-actions--start"><button class="btn primary" type="submit">创建令牌</button></div>
-    </form>
-  </div>`;
+  const addDialog = mcpDialog({
+    id: 'new',
+    formId: 'mcp-add-form',
+    title: '新增 MCP Token',
+    description: '新 Token 默认仅授予查询权限，可在创建后随时调整。',
+    submitLabel: '创建令牌',
+    server: { enabled: true, permissions: MCP_READ_TOOL_NAMES },
+    isNew: true,
+  });
 
   const mcpSection = `<div class="card mcp-panel">
     ${revealBanner}
@@ -287,7 +364,7 @@ export async function securityPage(ctx) {
         <button type="button" class="btn sm primary" data-mcp-add>新增令牌</button>
       </div>
     </div>
-    ${addPanel}
+    ${addDialog}
     <div class="mcp-grid">
       ${mcpServers.map(serverCard).join('')}
     </div>

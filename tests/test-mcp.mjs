@@ -206,6 +206,13 @@ await test('后台可把 Token 权限切换为全部或空权限', async () => {
   });
   assert.equal(setAll.status, 302);
 
+  const allPage = await call('GET', '/admin/security');
+  const allHtml = await allPage.text();
+  const allDialogStart = allHtml.indexOf(`data-mcp-dialog="${target.id}"`);
+  const allDialogEnd = allHtml.indexOf('</dialog>', allDialogStart);
+  const allDialog = allHtml.slice(allDialogStart, allDialogEnd);
+  assert.match(allDialog, /data-mcp-perm-panel[^>]*\bhidden\b/, '全部权限时应隐藏细粒度工具树');
+
   const allList = await mcp({ jsonrpc: '2.0', id: 30, method: 'tools/list' }, RESTRICTED_TOKEN);
   const allBody = await allList.json();
   assert.ok(allBody.result.tools.some((tool) => tool.name === 'create_post'));

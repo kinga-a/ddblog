@@ -3,7 +3,7 @@ import { escapeHtml as esc } from '../../render/markdown.js';
 import { avatarUrl } from '../../render/html.js';
 
 // 后台样式在同一应用版本内也可能迭代；变更 admin.css 时更新此后缀，避免浏览器继续使用旧缓存。
-const ADMIN_CSS_VERSION = `${CONFIG.VERSION}-mcp-perms1`;
+const ADMIN_CSS_VERSION = `${CONFIG.VERSION}-mcp-modal1`;
 
 /** 后台布局：导航、顶部栏、主题切换、SPA 导航、确认弹窗、提示 toast */
 export function adminLayout(ctx, { title, active = '', body = '' }) {
@@ -414,20 +414,6 @@ export function adminLayout(ctx, { title, active = '', body = '' }) {
         code.textContent=shown?code.getAttribute('data-mask'):code.getAttribute('data-token');
         code.setAttribute('data-shown',shown?'0':'1');
         reveal.textContent=shown?'显示':'隐藏';
-        return;
-      }
-
-      var addBtn=el.closest('[data-mcp-add]');
-      if(addBtn){
-        var panel=document.getElementById('mcp-add-form');
-        if(!panel) return;
-        var willOpen=panel.hasAttribute('hidden');
-        if(willOpen){panel.removeAttribute('hidden');}else{panel.setAttribute('hidden','');}
-        addBtn.textContent=willOpen?'取消':'新增令牌';
-        if(willOpen){
-          var first=panel.querySelector('input[name="name"]');
-          if(first) first.focus();
-        }
         return;
       }
 
