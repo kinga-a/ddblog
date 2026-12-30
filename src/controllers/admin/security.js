@@ -4,7 +4,16 @@ import { escapeHtml as esc } from '../../render/markdown.js';
 import { adminLayout } from './layout.js';
 import { json, redirect, flashNotice, html, onOffSelect, MSG } from './shared.js';
 import { generateTotpSecret, verifyTotp, verifyTotpCounter, otpauthUri, totpQrSvg } from '../../auth/totp.js';
-import { mcpClientExample, loadMcpServers, saveMcpServers, mcpTokenFields, sha256Hex } from '../../mcp.js';
+import {
+  mcpClientExample,
+  loadMcpServers,
+  saveMcpServers,
+  mcpTokenFields,
+  sha256Hex,
+  MCP_PERMISSION_GROUPS,
+  MCP_READ_TOOL_NAMES,
+  getMcpPermissions,
+} from '../../mcp.js';
 
 export async function securityPage(ctx) {
   const { db, user, url } = ctx;
@@ -71,6 +80,124 @@ export async function securityPage(ctx) {
     return `${token.slice(0, 8)}${'•'.repeat(12)}${token.slice(-4)}`;
   };
 
+  const permissionSummary = (server) => {
+    const permissions = getMcpPermissions(server);
+    if (permissions.includes('*')) return '全部权限';
+    if (!permissions.length) return '无工具权限';
+    const readOnly = permissions.every((name) => MCP_READ_TOOL_NAMES.includes(name));
+    return `${readOnly ? '只读权限' : '自定义权限'} · ${permissions.length} 项`;
+  };
+
+  const permissionFields = (server) => {
+    const permissions = getMcpPermissions(server);
+    const all = permissions.includes('*');
+    const selected = new Set(all ? MCP_PERMISSION_GROUPS.flatMap((group) => group.tools.map((tool) => tool.name)) : permissions);
+    const selectedCount = all ? selected.size : permissions.length;
+    const accessText = { read: '读', write: '写', danger: '危险' };
+
+    return `<div class="mcp-perms" data-mcp-perms>
+      <input type="hidden" name="perms_present" value="1">
+      <div class="mcp-perms__modes" role="radiogroup" aria-label="权限模式">
+        <label class="mcp-perm-mode">
+          <input type="radio" name="perm_mode" value="all"${all ? ' checked' : ''}>
+          <span><strong>全部权限</strong><small>可调用所有 MCP 工具，包含后续新增工具</small></span>
+        </label>
+        <label class="mcp-perm-mode">
+          <input type="radio" name="perm_mode" value="custom"${all ? '' : ' checked'}>
+          <span><strong>自定义权限</strong><small>按模块和单个工具授权，未勾选的工具不会暴露给客户端</small></span>
+        </label>
+      </div>
+      <fieldset class="mcp-perms__panel" data-mcp-perm-panel${all ? ' disabled' : ''}>
+        <div class="mcp-perms__toolbar">
+          <span class="mcp-perms__count" data-mcp-selected-count>已选 ${selectedCount} 项</span>
+          <div class="mcp-perms__presets">
+            <button type="button" class="btn sm" data-mcp-preset="read">只读</button>
+            <button type="button" class="btn sm" data-mcp-preset="all">全选</button>
+            <button type="button" class="btn sm" data-mcp-preset="none">清空</button>
+          </div>
+        </div>
+        <div class="mcp-perm-groups">
+          ${MCP_PERMISSION_GROUPS.map((group) => {
+            const groupSelected = group.tools.filter((tool) => selected.has(tool.name)).length;
+            return `<section class="mcp-perm-group" data-mcp-group>
+              <header class="mcp-perm-group__head">
+                <label>
+                  <input type="checkbox" data-mcp-group-all aria-label="全选${esc(group.name)}">
+                  <strong>${esc(group.name)}</strong>
+                </label>
+                <span data-mcp-group-count>${groupSelected}/${group.tools.length}</span>
+              </header>
+              <div class="mcp-perm-tools">
+                ${group.tools.map((tool) => `
+                  <label class="mcp-perm-tool">
+                    <input type="checkbox" name="perms" value="${esc(tool.name)}"${selected.has(tool.name) ? ' checked' : ''} data-access="${esc(tool.access)}">
+                    <span class="mcp-perm-tool__label">${esc(tool.label)}</span>
+                    <em class="mcp-perm-access is-${esc(tool.access)}">${accessText[tool.access] || '权限'}</em>
+                  </label>`).join('')}
+              </div>
+            </section>`;
+          }).join('')}
+        </div>
+      </fieldset>
+    </div>`;
+  };
+
+  const permissionScript = `<script>
+  (function () {
+    function toolsIn(group) {
+      return Array.prototype.slice.call(group.querySelectorAll('input[name="perms"]'));
+    }
+    function syncGroup(group) {
+      var tools = toolsIn(group);
+      var master = group.querySelector('[data-mcp-group-all]');
+      var count = group.querySelector('[data-mcp-group-count]');
+      var checked = tools.filter(function (input) { return input.checked; });
+      if (master) {
+        master.checked = checked.length === tools.length;
+        master.indeterminate = checked.length > 0 && checked.length < tools.length;
+      }
+      if (count) count.textContent = checked.length + '/' + tools.length;
+    }
+    function syncForm(form) {
+      var panel = form.querySelector('[data-mcp-perm-panel]');
+      var custom = form.querySelector('input[name="perm_mode"][value="custom"]');
+      var count = form.querySelector('[data-mcp-selected-count]');
+      if (panel && custom) panel.disabled = !custom.checked;
+      form.querySelectorAll('[data-mcp-group]').forEach(syncGroup);
+      if (count) {
+        var selected = form.querySelectorAll('input[name="perms"]:checked').length;
+        count.textContent = '已选 ' + selected + ' 项';
+      }
+    }
+    document.addEventListener('change', function (event) {
+      var form = event.target.closest && event.target.closest('form');
+      if (!form || !form.querySelector('[data-mcp-perms]')) return;
+      if (event.target.matches('[data-mcp-group-all]')) {
+        var group = event.target.closest('[data-mcp-group]');
+        if (group) toolsIn(group).forEach(function (input) { input.checked = event.target.checked; });
+      }
+      syncForm(form);
+    });
+    document.addEventListener('click', function (event) {
+      var button = event.target.closest && event.target.closest('[data-mcp-preset]');
+      if (!button) return;
+      var form = button.closest('form');
+      if (!form) return;
+      var custom = form.querySelector('input[name="perm_mode"][value="custom"]');
+      if (custom) custom.checked = true;
+      var preset = button.getAttribute('data-mcp-preset');
+      form.querySelectorAll('input[name="perms"]').forEach(function (input) {
+        input.checked = preset === 'all' || (preset === 'read' && input.getAttribute('data-access') === 'read');
+      });
+      syncForm(form);
+    });
+    document.querySelectorAll('[data-mcp-perms]').forEach(function (box) {
+      var form = box.closest('form');
+      if (form) syncForm(form);
+    });
+  })();
+  </script>`;
+
   const serverCard = (server) => {
     const enabled = server.enabled !== false;
     const token = server.token || ''; // 旧版明文令牌（升级为哈希后不再有此字段）
@@ -91,6 +218,7 @@ export async function securityPage(ctx) {
       <span class="badge ${enabled ? 'green' : 'yellow'}">${enabled ? '启用中' : '已停用'}</span>
     </div>
     <p class="mcp-card__remark">${esc(server.remark || '未填写备注')}</p>
+    <div class="mcp-card__perm">权限：${esc(permissionSummary(server))}</div>
     <div class="mcp-token">
       <code data-token="${esc(token)}" data-mask="${esc(masked)}">${esc(masked)}</code>
       <button type="button" class="btn sm" data-mcp-reveal${token ? '' : ' disabled'}>显示</button>
@@ -109,6 +237,10 @@ export async function securityPage(ctx) {
         <div class="item"><label>备注</label><input type="text" name="remark" value="${esc(server.remark || '')}" maxlength="80" placeholder="例如：给 Cursor 用"></div>
         <div class="item"><label>状态</label>${onOffSelect('enabled', server.enabled === false ? 'off' : 'on')}</div>
         <div class="item"><label>访问令牌</label><input type="text" name="token" value="${esc(token)}" autocomplete="off" ${hasHash ? 'placeholder="已加密存储，留空表示不修改"' : ''}></div>
+        <div class="item mcp-perm-item">
+          <label>MCP 权限</label>
+          ${permissionFields(server)}
+        </div>
         <div class="form-actions form-actions--start"><button class="btn primary" type="submit">保存修改</button></div>
       </form>
       <div class="mcp-card__ops">
@@ -128,6 +260,10 @@ export async function securityPage(ctx) {
         <div class="item"><label>状态</label>${onOffSelect('enabled', 'on')}</div>
       </div>
       <div class="item"><label>令牌</label><input type="text" name="token" autocomplete="off" placeholder="留空自动生成 mcp_..."></div>
+      <div class="item mcp-perm-item">
+        <label>MCP 权限</label>
+        ${permissionFields({ permissions: MCP_READ_TOOL_NAMES })}
+      </div>
       <div class="form-actions form-actions--start"><button class="btn primary" type="submit">创建令牌</button></div>
     </form>
   </div>`;
@@ -159,6 +295,7 @@ export async function securityPage(ctx) {
       <summary>客户端接入配置</summary>
       <pre>${esc(mcpClientExample(mcpEndpoint))}</pre>
     </details>
+    ${permissionScript}
   </div>`;
 
   const totpCard = step === 'bind'

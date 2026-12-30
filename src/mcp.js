@@ -677,6 +677,106 @@ const TOOLS = [
 
 const TOOL_MAP = new Map(TOOLS.map((tool) => [tool.name, tool]));
 
+/* ==================== 工具权限分组 ==================== */
+
+export const MCP_PERMISSION_GROUPS = [
+  {
+    id: 'content',
+    name: '文章 / 页面',
+    tools: [
+      { name: 'list_posts', label: '查询文章列表', access: 'read' },
+      { name: 'get_post', label: '读取文章正文', access: 'read' },
+      { name: 'create_post', label: '新建文章 / 页面', access: 'write' },
+      { name: 'update_post', label: '编辑文章 / 页面', access: 'write' },
+      { name: 'delete_post', label: '删除文章 / 页面', access: 'danger' },
+      { name: 'rebuild_index', label: '重建内容索引', access: 'write' },
+    ],
+  },
+  {
+    id: 'taxonomy',
+    name: '分类 / 标签',
+    tools: [
+      { name: 'list_categories', label: '查询分类', access: 'read' },
+      { name: 'create_category', label: '新建分类', access: 'write' },
+      { name: 'update_category', label: '编辑分类', access: 'write' },
+      { name: 'delete_category', label: '删除分类', access: 'danger' },
+      { name: 'list_tags', label: '查询标签', access: 'read' },
+      { name: 'create_tag', label: '新建标签', access: 'write' },
+      { name: 'update_tag', label: '编辑标签', access: 'write' },
+      { name: 'delete_tag', label: '删除标签', access: 'danger' },
+    ],
+  },
+  {
+    id: 'comment',
+    name: '评论',
+    tools: [
+      { name: 'list_comments', label: '查询评论', access: 'read' },
+      { name: 'set_comment_status', label: '审核 / 移动评论', access: 'write' },
+      { name: 'delete_comment', label: '删除评论', access: 'danger' },
+    ],
+  },
+  {
+    id: 'site',
+    name: '站点设置',
+    tools: [
+      { name: 'get_site_info', label: '读取站点信息', access: 'read' },
+      { name: 'update_site_info', label: '修改站点信息', access: 'write' },
+    ],
+  },
+  {
+    id: 'media',
+    name: '附件',
+    tools: [
+      { name: 'list_media', label: '查询附件', access: 'read' },
+      { name: 'delete_media', label: '删除附件', access: 'danger' },
+    ],
+  },
+  {
+    id: 'trash',
+    name: '回收站',
+    tools: [
+      { name: 'list_trash', label: '查看回收站', access: 'read' },
+      { name: 'restore_trash', label: '恢复回收站内容', access: 'write' },
+      { name: 'empty_trash', label: '清空回收站', access: 'danger' },
+    ],
+  },
+];
+
+export const MCP_ALL_TOOL_NAMES = TOOLS.map((tool) => tool.name);
+export const MCP_READ_TOOL_NAMES = MCP_PERMISSION_GROUPS
+  .flatMap((group) => group.tools)
+  .filter((tool) => tool.access === 'read')
+  .map((tool) => tool.name);
+
+/**
+ * 规范化 Token 权限列表。
+ * - undefined/null：由 legacy 参数决定是否按旧令牌兼容为全部权限；
+ * - 含 "*"：全部权限；
+ * - 数组：只保留当前真实存在的工具名，显式空数组表示无权限。
+ */
+export function normalizeMcpPermissions(input, { legacy = false } = {}) {
+  if (input === undefined || input === null) return legacy ? ['*'] : [];
+  if (!Array.isArray(input)) return [];
+  if (input.includes('*')) return ['*'];
+  const valid = new Set(MCP_ALL_TOOL_NAMES);
+  return [...new Set(input.map((name) => String(name)).filter((name) => valid.has(name)))];
+}
+
+/** 读取 Token 权限；没有 permissions 字段的历史 Token 保持全部权限。 */
+export function getMcpPermissions(server) {
+  if (!server || !Array.isArray(server.permissions)) return ['*'];
+  return normalizeMcpPermissions(server.permissions);
+}
+
+export function mcpToolAllowed(server, toolName) {
+  const permissions = getMcpPermissions(server);
+  return permissions.includes('*') || permissions.includes(toolName);
+}
+
+export function allowedMcpTools(server) {
+  return TOOLS.filter((tool) => mcpToolAllowed(server, tool.name));
+}
+
 /* ==================== 多令牌配置 ==================== */
 /** 读取 MCP 令牌列表；自动兼容旧版单令牌 mcp:enabled/mcp:token */
 export async function loadMcpServers(db) {
@@ -745,19 +845,21 @@ async function dispatch(ctx, message) {
         protocolVersion: SUPPORTED_VERSIONS.has(requested) ? requested : PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions:
-          '你现在连接的是 5iblog 博客。可以使用 list_posts/get_post/create_post/update_post/delete_post 管理文章，' +
-          '使用 list_categories、list_tags 及其 create/update/delete 管理分类与标签，' +
-          '使用 list_comments、set_comment_status、delete_comment 管理评论，还可以读取/修改站点基础信息与附件。',
+        instructions: '你已连接到 5iblog MCP；当前 Token 可调用的工具以 tools/list 返回结果为准。',
       });
     }
     if (method === 'ping') return rpcOk(id, {});
-    if (method === 'tools/list') return rpcOk(id, { tools: TOOLS.map(({ run, ...t }) => t) });
+    if (method === 'tools/list') {
+      return rpcOk(id, { tools: allowedMcpTools(ctx.mcpServer).map(({ run, ...t }) => t) });
+    }
     if (method === 'tools/call') {
       const name = params?.name;
       const tool = TOOL_MAP.get(name);
       if (!tool) {
         return rpcOk(id, { content: [{ type: 'text', text: `未知工具：${text(name)}` }], isError: true });
+      }
+      if (!mcpToolAllowed(ctx.mcpServer, name)) {
+        return rpcError(id, -32003, '当前 MCP Token 未授权调用该工具');
       }
       try {
         const result = await tool.run(ctx, params?.arguments || {});
@@ -822,6 +924,7 @@ export async function handleMcp(ctx) {
       'WWW-Authenticate': 'Bearer',
     });
   }
+  ctx.mcpServer = matched;
 
   let payload;
   try {

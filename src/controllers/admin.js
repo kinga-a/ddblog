@@ -26,7 +26,14 @@ import {
   listSecurityEvents,
   clearSecurityEvents,
 } from '../security.js';
-import { mcpClientExample, loadMcpServers, saveMcpServers, mcpTokenFields, sha256Hex } from '../mcp.js';
+import {
+  mcpClientExample,
+  loadMcpServers,
+  saveMcpServers,
+  mcpTokenFields,
+  sha256Hex,
+  normalizeMcpPermissions,
+} from '../mcp.js';
 import { exportBackup, importBackup, isBackupKey, backupFileName } from '../backup.js';
 import { gzipBytes, gunzipBytes, isGzip } from '../backup-gzip.js';
 import { encryptBackup, decryptBackup, isEncryptedBackup } from '../backup-crypto.js';
@@ -704,9 +711,17 @@ async function stashMcpReveal(db, token) {
   return id;
 }
 
+function readMcpPermissions(form, fallback) {
+  // 旧表单/脚本没有 perms_present：新增按全部权限兼容，编辑保留原权限。
+  if (!form.has('perms_present')) return fallback;
+  if (form.get('perm_mode') === 'all') return ['*'];
+  return normalizeMcpPermissions(form.getAll('perms'));
+}
+
 async function addMcpServer(ctx, form) {
   const { db, url } = ctx;
   const servers = await loadMcpServers(db);
+  const permissions = readMcpPermissions(form, ['*']);
   let token = String(form.get('token') || '').trim();
   if (!token) token = newMcpToken();
   if (!isValidMcpToken(token) || (await tokenTaken(servers, token))) {
@@ -716,6 +731,7 @@ async function addMcpServer(ctx, form) {
     id: `mcp_${randomHex(6)}`,
     name: String(form.get('name') || '').trim() || `MCP ${servers.length + 1}`,
     remark: String(form.get('remark') || '').trim(),
+    permissions,
     ...(await mcpTokenFields(token)),
     enabled: form.getAll('enabled').pop() === 'on',
     createdAt: Math.floor(Date.now() / 1000),
@@ -733,6 +749,10 @@ async function updateMcpServer(ctx, form) {
   if (index < 0) return redirect(url, '/admin/security', { msg: 'err' });
   const current = servers[index];
   const formToken = String(form.get('token') || '').trim();
+  const permissions = readMcpPermissions(
+    form,
+    normalizeMcpPermissions(current.permissions, { legacy: true })
+  );
   let cred;
   if (formToken) {
     if (!isValidMcpToken(formToken) || (await tokenTaken(servers, formToken, id))) {
@@ -755,6 +775,7 @@ async function updateMcpServer(ctx, form) {
     ...rest,
     name: String(form.get('name') || '').trim() || current.name,
     remark: String(form.get('remark') || '').trim(),
+    permissions,
     ...cred,
     enabled: form.getAll('enabled').pop() === 'on',
   };

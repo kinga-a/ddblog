@@ -26,6 +26,7 @@ globalThis.BLOG_KV = new MockKV();
 
 const { default: onRequest } = await import('../src/main.js');
 const TOKEN = 'mcp_' + 'a1b2c3d4'.repeat(6);
+const RESTRICTED_TOKEN = 'mcp_' + 'b2c3d4e5'.repeat(6);
 let cookie = '';
 
 async function call(method, path, { form } = {}) {
@@ -126,6 +127,115 @@ await test('list_posts / create_post / get_post / delete_post 正常', async () 
     params: { name: 'delete_post', arguments: { cid } },
   })).json();
   assert.ok(deleted.result, 'delete_post 应返回结果');
+});
+
+await test('后台 MCP 表单提供分组权限勾选，新令牌默认只读', async () => {
+  const res = await call('GET', '/admin/security');
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  const addStart = html.indexOf('id="mcp-add-form"');
+  const addEnd = html.indexOf('</form>', addStart);
+  const addForm = html.slice(addStart, addEnd);
+  for (const needle of [
+    'MCP 权限',
+    'data-mcp-perms',
+    'data-mcp-group-all',
+    'value="list_posts" checked',
+    'value="create_post"',
+    'data-mcp-preset="read"',
+  ]) {
+    assert.ok(addForm.includes(needle), `新增令牌表单缺少 ${needle}`);
+  }
+  assert.ok(!addForm.includes('value="create_post" checked'), '写工具不应默认勾选');
+});
+
+await test('自定义 Token 只能列出和调用已授权工具', async () => {
+  const addRestricted = await call('POST', '/admin/security', {
+    form: {
+      op: 'mcp-add',
+      name: '只读权限测试',
+      remark: '',
+      enabled: 'on',
+      token: RESTRICTED_TOKEN,
+      perms_present: '1',
+      perm_mode: 'custom',
+      perms: 'list_posts',
+    },
+  });
+  assert.equal(addRestricted.status, 302);
+
+  const list = await mcp({ jsonrpc: '2.0', id: 20, method: 'tools/list' }, RESTRICTED_TOKEN);
+  const body = await list.json();
+  assert.deepEqual(body.result.tools.map((tool) => tool.name), ['list_posts']);
+
+  const allowed = await mcp({
+    jsonrpc: '2.0',
+    id: 21,
+    method: 'tools/call',
+    params: { name: 'list_posts', arguments: { pageSize: 1 } },
+  }, RESTRICTED_TOKEN);
+  const allowedBody = await allowed.json();
+  assert.ok(allowedBody.result, '已授权工具应可调用');
+
+  const denied = await mcp({
+    jsonrpc: '2.0',
+    id: 22,
+    method: 'tools/call',
+    params: { name: 'create_post', arguments: { title: '不应创建', text: 'x' } },
+  }, RESTRICTED_TOKEN);
+  const deniedBody = await denied.json();
+  assert.equal(deniedBody.error.code, -32003);
+});
+
+await test('后台可把 Token 权限切换为全部或空权限', async () => {
+  const servers = JSON.parse(globalThis.BLOG_KV.map.get('opt:mcp:list'));
+  const target = servers.find((server) => server.name === '只读权限测试');
+  assert.ok(target?.id, '应找到权限测试 Token');
+
+  const setAll = await call('POST', '/admin/security', {
+    form: {
+      op: 'mcp-update',
+      id: target.id,
+      name: target.name,
+      remark: '',
+      enabled: 'on',
+      token: '',
+      perms_present: '1',
+      perm_mode: 'all',
+    },
+  });
+  assert.equal(setAll.status, 302);
+
+  const allList = await mcp({ jsonrpc: '2.0', id: 30, method: 'tools/list' }, RESTRICTED_TOKEN);
+  const allBody = await allList.json();
+  assert.ok(allBody.result.tools.some((tool) => tool.name === 'create_post'));
+
+  const setNone = await call('POST', '/admin/security', {
+    form: {
+      op: 'mcp-update',
+      id: target.id,
+      name: target.name,
+      remark: '',
+      enabled: 'on',
+      token: '',
+      perms_present: '1',
+      perm_mode: 'custom',
+    },
+  });
+  assert.equal(setNone.status, 302);
+
+  const emptyList = await mcp({ jsonrpc: '2.0', id: 31, method: 'tools/list' }, RESTRICTED_TOKEN);
+  const emptyBody = await emptyList.json();
+  assert.deepEqual(emptyBody.result.tools, []);
+
+  const denied = await mcp({
+    jsonrpc: '2.0',
+    id: 32,
+    method: 'tools/call',
+    params: { name: 'list_posts', arguments: {} },
+  }, RESTRICTED_TOKEN);
+  const deniedBody = await denied.json();
+  assert.equal(deniedBody.error.code, -32003);
 });
 
 console.log(results.join('\n'));
