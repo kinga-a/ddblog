@@ -235,7 +235,11 @@ ${imagePreconnect}
 
 function cssLinks(ctx, extra = []) {
   const a = (p) => assetsUrl(ctx.options, p);
-  const withVersion = (h) => `${h}${h.includes('?') ? '&' : '?'}v=${encodeURIComponent(CONFIG.VERSION)}`;
+  // refine.css 会在同一版本内持续迭代；变更后使用独立后缀，避免静态长缓存锁住旧样式。
+  const cssVersion = (h) => (
+    h.includes('5iblog.refine.css') ? `${CONFIG.VERSION}-mobile-input1` : CONFIG.VERSION
+  );
+  const withVersion = (h) => `${h}${h.includes('?') ? '&' : '?'}v=${encodeURIComponent(cssVersion(h))}`;
   const bodyText = ctx.post?.text || '';
   const hasMusic = /<(?:blog|joe)-(?:mp3|music|mlist)\b/i.test(bodyText);
   const links = [

@@ -41,6 +41,7 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
 h1{margin:0 0 6px;font-size:18px}p.hint{margin:0 0 18px;color:#777;font-size:12.5px}
 label{display:block;margin:12px 0 6px;font-weight:600;font-size:13px}
 input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #dcdfe6;border-radius:8px;font-size:14px;outline:none}
+@media (pointer:coarse),(max-width:760px){input,select,textarea{font-size:16px}}
 input:focus{border-color:#5b6ee1;box-shadow:0 0 0 3px rgba(91,110,225,.12)}
 button{margin-top:18px;width:100%;padding:10px;border:0;border-radius:8px;background:#5b6ee1;color:#fff;font-size:14px;font-weight:600;cursor:pointer}
 .error{margin:0 0 14px;padding:9px 11px;border-radius:8px;background:#fff2f0;color:#c0392b;font-size:13px}

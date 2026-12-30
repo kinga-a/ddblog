@@ -103,10 +103,12 @@ await test('未安装时重定向到 /install', async () => {
   assert.ok(res.headers.get('Location').includes('/install'));
 });
 
-await test('安装页面可访问', async () => {
+await test('安装页面可访问且移动端输入字号不小于 16px', async () => {
   const res = await call('GET', '/install');
   assert.equal(res.status, 200);
-  assert.ok((await res.text()).includes('5iblog'));
+  const html = await res.text();
+  assert.ok(html.includes('5iblog'));
+  assert.match(html, /@media\s*\(pointer:\s*coarse\)[\s\S]*?input,\s*select,\s*textarea[\s\S]*?font-size:\s*16px/);
 });
 
 await test('完成安装（创建管理员账号存 KV）', async () => {
@@ -255,6 +257,12 @@ await test('主题：搜索面板结构与脚本齐备（对齐 5i.ink）', asyn
   assert.ok(aboveAt >= 0 && resultAt > aboveAt, '联想结果挂载点 .result 不在 .blog_header__above-search 内');
   // 布局补丁样式表必须被引入
   assert.ok(html.includes('assets/css/5iblog.layout.css'), '未引入 5iblog.layout.css');
+
+  // 触屏/窄屏文本控件统一 16px，且 refine.css 使用独立缓存版本
+  assert.match(html, /5iblog\.refine\.css\?v=[^"']*mobile-input1/, 'refine.css 未使用移动端输入修复缓存版本');
+  const refineCss = await readFile('usr/themes/5iblog/assets/css/5iblog.refine.css', 'utf8');
+  assert.ok(refineCss.includes('html body input:not([type="checkbox"])'), '缺少全局文本输入控件触屏字号兜底');
+  assert.match(refineCss, /@media\s*\(pointer:\s*coarse\)[\s\S]*?font-size:\s*16px\s*!important/);
 });
 
 await test('主题：文章底部 operate + pagination 对齐 5i.ink', async () => {
@@ -2123,13 +2131,15 @@ await test('Edge 重置入口：未配置 token 时 404', async () => {
   assert.equal(res.status, 404);
 });
 
-await test('Edge 重置入口：错误 token 被拒绝', async () => {
+await test('Edge 重置入口：错误 token 被拒绝且移动端输入字号不小于 16px', async () => {
   const res = await call('POST', '/admin/reset', {
     env: { ADMIN_RESET_TOKEN: 'reset-secret' },
     form: { token: 'wrong', name: 'admin', password: 'newpass1234', password2: 'newpass1234' },
   });
   assert.equal(res.status, 200);
-  assert.ok((await res.text()).includes('Token 不正确'));
+  const html = await res.text();
+  assert.ok(html.includes('Token 不正确'));
+  assert.match(html, /@media\s*\(pointer:\s*coarse\)[\s\S]*?input,\s*select,\s*textarea[\s\S]*?font-size:\s*16px/);
 });
 
 await test('Edge 重置入口：正确 token 重置密码并关闭 2FA', async () => {

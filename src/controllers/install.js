@@ -53,6 +53,9 @@ function installPage(ctx, error = '') {
   .item { margin-bottom: 16px; }
   label { display: block; font-size: 13px; color: #24292f; margin-bottom: 6px; font-weight: 600; }
   input, select { width: 100%; padding: 10px 12px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 14px; outline: none; }
+  @media (pointer: coarse), (max-width: 760px) {
+    input, select, textarea { font-size: 16px; }
+  }
   input:focus { border-color: #0969da; box-shadow: 0 0 0 3px rgba(9,105,218,.15); }
   button { width: 100%; padding: 12px; background: #1a1f24; color: #fff; border: 0; border-radius: 6px; font-size: 15px; cursor: pointer; margin-top: 8px; }
   button:hover { background: #30363d; }
