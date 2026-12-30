@@ -32,18 +32,11 @@ export async function postsList(ctx) {
       ${list.page > 1 ? `<a href="?page=${list.page - 1}">上一页</a>` : ''}
       ${list.page < list.pages ? `<a href="?page=${list.page + 1}">下一页</a>` : ''}</p>`
     : '';
-  const table = rows
-    ? `<table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">状态</th><th scope="col">评论</th><th scope="col">发布时间</th><th scope="col">操作</th></tr></thead>
-    <tbody>${rows}</tbody></table>`
-    : `<div class="table-empty table-empty--card">
-      <strong>还没有文章</strong>
-      <span>撰写并发布第一篇文章，之后可以在这里管理、编辑和查看评论。</span>
-      <a class="btn primary sm" href="/admin/post?type=post"><i class="fa fa-pencil" aria-hidden="true"></i>撰写文章</a>
-    </div>`;
   const body = `${MSG(ctx)}
   <div class="page-head"><h1>管理文章（${list.total}）</h1><a class="btn primary" href="/admin/post?type=post"><i class="fa fa-pencil" aria-hidden="true"></i>撰写文章</a></div>
   <div class="card">
-    ${table}
+    <table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">状态</th><th scope="col">评论</th><th scope="col">发布时间</th><th scope="col">操作</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6">暂无文章</td></tr>'}</tbody></table>
     ${pager}
   </div>`;
   return html(adminLayout(ctx, { title: '管理文章', active: 'posts', body }));
@@ -81,18 +74,11 @@ export async function pagesList(ctx) {
   </tr>`
     )
     .join('');
-  const table = rows
-    ? `<table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">路径</th><th scope="col">状态</th><th scope="col">排序</th><th scope="col">操作</th></tr></thead>
-    <tbody>${rows}</tbody></table>`
-    : `<div class="table-empty table-empty--card">
-      <strong>还没有独立页面</strong>
-      <span>创建关于、留言板、归档等独立页面，并在这里调整顺序。</span>
-      <a class="btn primary sm" href="/admin/page"><i class="fa fa-plus" aria-hidden="true"></i>创建页面</a>
-    </div>`;
   const body = `${MSG(ctx)}
   <div class="page-head"><h1>管理页面（${list.total}）</h1><a class="btn primary" href="/admin/page"><i class="fa fa-plus" aria-hidden="true"></i>创建页面</a></div>
   <div class="card">
-    ${table}
+    <table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">路径</th><th scope="col">状态</th><th scope="col">排序</th><th scope="col">操作</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6">暂无页面</td></tr>'}</tbody></table>
   </div>`;
   return html(adminLayout(ctx, { title: '管理页面', active: 'pages', body }));
 }
@@ -227,10 +213,8 @@ export async function postEditor(ctx, kind) {
       </div>
       <div class="hint">5iblog 主题扩展字段：thumb=封面图、abstract=列表摘要、keywords/description=SEO；mode=links 渲染友链卡片，mode=guestbook 渲染留言墙，mode=about 渲染关于介绍页，mode=archive 渲染文章归档。about/archive/guestbook 建议用于独立页面。</div>
     </div>
-    <div class="form-actions editor-actions">
-      <button class="btn primary" type="submit">${isNew ? '发布' : '保存修改'}</button>
-      <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
-    </div>
+    <button class="btn primary" type="submit">${isNew ? '发布' : '保存修改'}</button>
+    <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
   </form>
   </div>
   <link rel="stylesheet" href="/usr/themes/5iblog/assets/lib/easymde@2.18.0/easymde.min.css">

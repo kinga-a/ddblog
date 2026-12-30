@@ -206,7 +206,7 @@ export async function notificationsPage(ctx) {
   const pageNotice = hasDialogError ? MSG(ctx) : `${MSG(ctx)}${flashNotice(ctx)}`;
 
   const body = `${pageNotice}
-  <div class="page-head"><h1>消息通知</h1></div>
+  <h1>消息通知</h1>
 
   <section class="card notify-overview">
     <form method="post" action="/admin/notifications">
@@ -235,11 +235,7 @@ export async function notificationsPage(ctx) {
       ${addButton}
     </div>
   </div>
-  ${config.channels.length ? `<div class="notify-channel-grid">${channels}</div>` : `<div class="notify-empty notify-empty--action">
-    <strong>还没有通知渠道</strong>
-    <span>配置 Webhook 或 Bark 后，评论、登录保护和内容状态变化可以及时通知到你。</span>
-    ${canAdd ? `<button class="btn primary sm" type="button" data-notify-open="new"><i class="fa fa-plus" aria-hidden="true"></i>添加第一个渠道</button>` : ''}
-  </div>`}
+  ${config.channels.length ? `<div class="notify-channel-grid">${channels}</div>` : `<div class="notify-empty">还没有通知渠道，点击右上角「添加渠道」配置 Webhook 或 Bark。</div>`}
   ${addDialog}
 
   <section class="card notify-help">

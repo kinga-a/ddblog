@@ -194,12 +194,14 @@ export async function handleAdmin(ctx) {
 
 async function dashboard(ctx) {
   const { db, user } = ctx;
-  const [posts, pages, comments, waiting, cats] = await Promise.all([
+  const [posts, pages, attachments, comments, waiting, cats, tags] = await Promise.all([
     db.listContentsIndex({ type: 'post', pageSize: 1, allStatus: true }),
     db.listContentsIndex({ type: 'page', pageSize: 1, allStatus: true }),
+    db.listContentsIndex({ type: 'attachment', pageSize: 1, allStatus: true }),
     db.listAllComments({ pageSize: 1 }),
     db.listAllComments({ status: 'waiting', pageSize: 1 }),
     db.listMetas('category'),
+    db.listMetas('tag'),
   ]);
 
   const [recentPosts, hotPosts, recentComments, waitingComments] = await Promise.all([
@@ -323,11 +325,15 @@ async function dashboard(ctx) {
     </div>
   </div>
 
-  <div class="dash-stats dash-stats--core">
-    ${statCard('/admin/posts', 'fa-file-text', '文章', posts.total, `${pages.total} 个独立页面`)}
-    ${statCard('/admin/comments', 'fa-comments', '评论', comments.total, '全部评论')}
-    ${statCard('/admin/comments?status=waiting', 'fa-clock-o', '待审核', waiting.total, waiting.total ? '需要尽快处理' : '当前没有待审评论')}
-    ${statCard('/admin/posts', 'fa-eye', '总阅读', viewTotal, `${agreeTotal} 次点赞`)}
+  <div class="dash-stats">
+    ${statCard('/admin/posts', 'fa-file-text', '文章', posts.total, '公开内容总数')}
+    ${statCard('/admin/pages', 'fa-files-o', '页面', pages.total, '独立页面')}
+    ${statCard('/admin/comments', 'fa-comments', '评论', comments.total, `待审核 ${waiting.total} 条`)}
+    ${statCard('/admin/uploads', 'fa-image', '附件', attachments.total, '图片与文件')}
+    ${statCard('/admin/metas', 'fa-folder', '分类', cats.length, '内容分类')}
+    ${statCard('/admin/metas', 'fa-tags', '标签', tags.length, '内容标签')}
+    ${statCard('/admin/posts', 'fa-eye', '总阅读', viewTotal, '全站累计')}
+    ${statCard('/admin/posts', 'fa-thumbs-up', '总点赞', agreeTotal, '全站累计')}
   </div>
 
   <div class="card dash-quickbar">
@@ -358,7 +364,7 @@ async function dashboard(ctx) {
 
     <div class="dash-col-6">
       <div class="card dash-card">
-        <div class="dash-card__head"><h3>待审核评论 ${waiting.total ? `<span class="badge yellow">${waiting.total}</span>` : ''}</h3><a class="dash-more" href="/admin/comments?status=waiting">全部 →</a></div>
+        <div class="dash-card__head"><h3>待审核评论 ${waiting.total ? `<span class="badge yellow">${waiting.total}</span>` : ''}</h3><a class="dash-more" href="/admin/comments">全部 →</a></div>
         ${waitingComments.items.length ? `<ul class="dash-list">${waitingRows}</ul>` : empty('没有待审核评论，很好。')}
         ${waitingComments.items.length ? `<div class="dash-card__foot">待审 ${waiting.total} 条 · 通过或删除后自动从列表移除</div>` : ''}
       </div>
@@ -431,7 +437,7 @@ async function metasPage(ctx) {
   </tbody></table>`;
 
   const body = `${MSG(ctx)}
-  <div class="page-head"><h1>分类 / 标签</h1></div>
+  <h1>分类 / 标签</h1>
   <div class="metas">
     <section class="card">
       <div class="metas__head"><h2>新建</h2></div>
@@ -493,11 +499,10 @@ async function commentsPage(ctx) {
   const status = url.searchParams.get('status') || '';
   const page = parseInt(url.searchParams.get('page') || '1', 10);
   const list = await db.listAllComments({ status: status || undefined, page, pageSize: ADMIN_COMMENT_PAGE_SIZE });
-  const tabs = `<div class="filter-tabs" role="tablist" aria-label="评论状态筛选">
-    <a href="/admin/comments" class="${!status ? 'is-active' : ''}" ${!status ? 'aria-current="page"' : ''}>全部</a>
-    <a href="/admin/comments?status=approved" class="${status === 'approved' ? 'is-active' : ''}" ${status === 'approved' ? 'aria-current="page"' : ''}>已通过</a>
-    <a href="/admin/comments?status=waiting" class="${status === 'waiting' ? 'is-active' : ''}" ${status === 'waiting' ? 'aria-current="page"' : ''}>待审核</a>
-  </div>`;
+  const tabs = `<p style="margin-bottom:14px;font-size:14px">
+    <a href="/admin/comments" ${!status ? 'style="font-weight:700"' : ''}>全部</a> ·
+    <a href="/admin/comments?status=approved" ${status === 'approved' ? 'style="font-weight:700"' : ''}>已通过</a> ·
+    <a href="/admin/comments?status=waiting" ${status === 'waiting' ? 'style="font-weight:700"' : ''}>待审核</a></p>`;
   const rows = list.items
     .map(
       (c) => `<tr>
@@ -514,32 +519,18 @@ async function commentsPage(ctx) {
   </tr>`
     )
     .join('');
-  const emptyCopy = status === 'waiting'
-    ? ['没有待审核评论', '新评论进入待审核状态后，会显示在这里。']
-    : status === 'approved'
-      ? ['没有已通过评论', '通过审核的评论会显示在这里。']
-      : ['还没有评论', '访客发表评论后，可以在这里审核、回复和管理。'];
-  const listContent = list.items.length
-    ? `<table><thead><tr><th scope="col">ID</th><th scope="col">作者</th><th scope="col">内容</th><th scope="col">文章</th><th scope="col">状态</th><th scope="col">时间</th><th scope="col">操作</th></tr></thead>
-    <tbody>${rows}</tbody></table>`
-    : `<div class="table-empty table-empty--card">
-      <strong>${emptyCopy[0]}</strong>
-      <span>${emptyCopy[1]}</span>
-      ${status ? '<a class="btn sm" href="/admin/comments">查看全部评论</a>' : ''}
-    </div>`;
   const body = `${MSG(ctx)}
-  <div class="page-head"><h1>评论管理（${list.total}）</h1></div>
-  <div class="card moderation-card">
-    <form method="post" action="/admin/comment-moderation" class="moderation-form">
-      <div class="moderation-form__text">
-        <strong>评论审核</strong>
-        <span class="hint">开启后，新评论要在这里审核通过才会在前台显示；关闭时评论提交即显示。与站点设置里的「评论默认状态」是同一开关。</span>
-      </div>
+  <h1>评论管理（${list.total}）</h1>
+  <div class="card">
+    <form method="post" action="/admin/comment-moderation" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <strong style="font-size:15px">评论审核</strong>
+      <span class="hint" style="flex:1;min-width:220px">开启后，新评论要在这里审核通过才会在前台显示；关闭时评论提交即显示。与站点设置里的「评论默认状态」是同一开关。</span>
       <span class="switch"><input type="hidden" name="moderation" value="off"><input type="checkbox" name="moderation" value="on" aria-label="评论审核" ${ctx.options.commentStatus === 'waiting' ? 'checked' : ''} onchange="this.form.submit()"><i class="switch__ui" aria-hidden="true"></i></span>
     </form>
   </div>
   <div class="card">${tabs}
-    ${listContent}
+    <table><thead><tr><th scope="col">ID</th><th scope="col">作者</th><th scope="col">内容</th><th scope="col">文章</th><th scope="col">状态</th><th scope="col">时间</th><th scope="col">操作</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="7">暂无评论</td></tr>'}</tbody></table>
   </div>`;
   return html(adminLayout(ctx, { title: '评论管理', active: 'comments', body }));
 }

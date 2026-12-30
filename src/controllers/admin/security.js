@@ -413,7 +413,11 @@ export async function securityPage(ctx) {
       </form>` : '<p class="hint">最近没有拦截记录。</p>'}
   </div>`;
 
-  const passwordCard = `<div class="card password-card">
+  const body = `${MSG(ctx)}
+  <h1>安全设置</h1>
+  ${securityCard}
+  ${totpCard}
+  <div class="card">
     <h2 class="card__title">修改密码</h2>
     <form method="post" action="/admin/security">
       <input type="hidden" name="op" value="password">
@@ -426,14 +430,6 @@ export async function securityPage(ctx) {
         <button class="btn primary" type="submit">修改密码</button>
       </div>
     </form>
-  </div>`;
-
-  const body = `${MSG(ctx)}
-  <div class="page-head"><h1>安全设置</h1></div>
-  ${securityCard}
-  <div class="security-grid${step === 'bind' ? ' security-grid--bind' : ''}">
-    ${totpCard}
-    ${passwordCard}
   </div>
   ${mcpSection}`;
   return html(adminLayout(ctx, { title: '安全设置', active: 'security', body }));
