@@ -24,6 +24,28 @@ function throwSdkError(action, error) {
   throw err;
 }
 
+function chunkRowsBySize(rows, maxCount = 25, maxBytes = 400_000) {
+  const chunks = [];
+  let current = [];
+  let bytes = 0;
+
+  for (const row of rows) {
+    const rowBytes = new TextEncoder().encode(JSON.stringify(row)).byteLength;
+    if (
+      current.length > 0 &&
+      (current.length >= maxCount || bytes + rowBytes > maxBytes)
+    ) {
+      chunks.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(row);
+    bytes += rowBytes;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
 export class PgKvBinding {
   /**
    * @param {object} client @edgeone/makers-pg 客户端或兼容 query builder
@@ -60,6 +82,37 @@ export class PgKvBinding {
     };
     const { error } = await this.client.from(this.table).upsert(row);
     if (error) throwSdkError('put', error);
+  }
+
+  /**
+   * 批量 upsert。entries 为 [key, 已序列化字符串]。
+   * Data API 单次请求是单语句，因此按请求体大小分块；每块本身是一条
+   * INSERT ... ON CONFLICT 语句，可显著减少备份恢复时的网络往返。
+   */
+  async putBatch(entries) {
+    if (!entries.length) return;
+
+    const now = Date.now();
+    const rows = entries.map(([key, value], index) => ({
+      key: String(key),
+      value: typeof value === 'string' ? value : String(value),
+      updated_at: now + index,
+    }));
+
+    const chunks = chunkRowsBySize(rows);
+    for (let i = 0; i < chunks.length; i += 1) {
+      const chunk = chunks[i];
+      let query = this.client.from(this.table).upsert(chunk);
+      // 只回传 key，避免大 value 在响应中再传输一遍。
+      if (typeof query.select === 'function') query = query.select('key');
+      const { error } = await query;
+      if (error) {
+        throwSdkError(
+          `putBatch 第 ${i + 1}/${chunks.length} 块（${chunk[0]?.key} 等 ${chunk.length} 项）`,
+          error,
+        );
+      }
+    }
   }
 
   async delete(key) {

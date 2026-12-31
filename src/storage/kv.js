@@ -12,6 +12,20 @@ import { CONFIG } from '../config.js';
  */
 const TOMBSTONE = '{"__deleted":1}';
 
+async function runWithConcurrency(items, concurrency, worker) {
+  if (!items.length) return;
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  let nextIndex = 0;
+  const runners = Array.from({ length: limit }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      await worker(items[index], index);
+    }
+  });
+  await Promise.all(runners);
+}
+
 export class KV {
   constructor(binding) {
     this.binding = binding;
@@ -82,25 +96,42 @@ export class KV {
     this._memo.set(`json:${key}`, Promise.resolve(null));
   }
 
-  /** 批量获取多个 key（并行） */
-  async getBatch(keys) {
+  /** 批量获取多个 key（受限并发，复用请求级缓存） */
+  async getBatch(keys, { concurrency = 16 } = {}) {
     if (!keys.length) return new Map();
-    const results = await Promise.all(keys.map((k) => this.getJSON(k)));
-    const map = new Map();
-    keys.forEach((k, i) => map.set(k, results[i]));
-    return map;
+    const values = new Array(keys.length);
+    await runWithConcurrency(keys, concurrency, async (key, index) => {
+      values[index] = await this.getJSON(key);
+    });
+    return new Map(keys.map((key, index) => [key, values[index]]));
   }
 
-  /** 批量写入多个 key（并行） */
-  async putBatch(entries) {
+  /**
+   * 批量写入多个 key。
+   * entries 为 [key, JSON 对象]；底层支持原生批量写时只传序列化后的字符串。
+   */
+  async putBatch(entries, { concurrency = 8 } = {}) {
     if (!entries.length) return;
-    await Promise.all(entries.map(([k, v]) => this.putJSON(k, v)));
+
+    if (typeof this.binding.putBatch === 'function') {
+      const rows = [];
+      for (const [key, value] of entries) {
+        const text = JSON.stringify(value);
+        this._memo.set(`json:${key}`, Promise.resolve(value));
+        this._memo.set(`text:${key}`, Promise.resolve(text));
+        rows.push([key, text]);
+      }
+      await this.binding.putBatch(rows);
+      return;
+    }
+
+    await runWithConcurrency(entries, concurrency, ([key, value]) => this.putJSON(key, value));
   }
 
-  /** 批量删除多个 key（并行） */
-  async deleteBatch(keys) {
+  /** 批量删除多个 key（受限并发，保留 Edge KV 墓碑降级逻辑） */
+  async deleteBatch(keys, { concurrency = 8 } = {}) {
     if (!keys.length) return;
-    await Promise.all(keys.map((k) => this.delete(k)));
+    await runWithConcurrency(keys, concurrency, (key) => this.delete(key));
   }
 
   /** 前缀遍历所有 key（自动翻页，平台限制单页最大 256） */

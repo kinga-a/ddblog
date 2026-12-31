@@ -1491,7 +1491,13 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
       this.row = null;
     }
 
-    select() { this.operation = 'select'; return this; }
+    select() {
+      // 真实 PostgREST builder 允许 upsert().select() 回传主键，且不会把 POST 改成 GET。
+      if (this.operation !== 'upsert' && this.operation !== 'delete') {
+        this.operation = 'select';
+      }
+      return this;
+    }
     order(column, options) { this.orderValue = { column, options }; return this; }
     range(from, to) { this.rangeValue = [from, to]; return this; }
     like(column, pattern) {
@@ -1500,7 +1506,13 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
       return this;
     }
     eq(column, value) { this.filters.set(column, value); return this; }
-    upsert(row) { this.operation = 'upsert'; this.row = row; return this; }
+    upsert(rows) {
+      this.operation = 'upsert';
+      this.rowsInput = rows;
+      this.row = Array.isArray(rows) ? rows[0] : rows;
+      this.client.upsertCalls.push(rows);
+      return this;
+    }
     delete() { this.operation = 'delete'; return this; }
 
     async maybeSingle() {
@@ -1514,8 +1526,9 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
       const key = this.filters.get('key');
 
       if (this.operation === 'upsert') {
-        this.client.rows.set(this.row.key, this.row.value);
-        return { data: [this.row], error: null };
+        const rows = Array.isArray(this.rowsInput) ? this.rowsInput : [this.row];
+        for (const row of rows) this.client.rows.set(row.key, row.value);
+        return { data: rows.map((row) => ({ key: row.key })), error: null };
       }
       if (this.operation === 'delete') {
         this.client.rows.delete(key);
@@ -1544,6 +1557,7 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
     constructor(rows = []) {
       this.rows = new Map(rows);
       this.rpcCalls = [];
+      this.upsertCalls = [];
       this.nextError = null;
     }
     from(table) { return new FakePgQuery(this, table); }
@@ -1572,6 +1586,14 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
     args: { p_key: 'seq:cid', p_delta: 3 },
   });
 
+  await pg.putBatch([
+    ['batch:1', JSON.stringify({ n: 1 })],
+    ['batch:2', JSON.stringify({ n: 2 })],
+  ]);
+  assert.equal(client.upsertCalls.at(-1).length, 2);
+  assert.equal(client.rows.get('batch:1'), JSON.stringify({ n: 1 }));
+  assert.equal(client.rows.get('batch:2'), JSON.stringify({ n: 2 }));
+
   const first = await pg.list({ prefix: 'user:', limit: 1 });
   assert.equal(first.complete, false);
   assert.equal(first.cursor, '1');
@@ -1597,6 +1619,16 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
   const wrapped = new KV(pg);
   await wrapped.putJSON('opt:pg', { ok: true });
   assert.deepEqual(await wrapped.getJSON('opt:pg'), { ok: true });
+
+  const nativeRows = [];
+  const nativeKV = new KV({
+    async putBatch(rows) {
+      nativeRows.push(...rows);
+    },
+  });
+  await nativeKV.putBatch([['opt:native', { ok: true }]]);
+  assert.deepEqual(nativeRows, [['opt:native', JSON.stringify({ ok: true })]]);
+  assert.deepEqual(await nativeKV.getJSON('opt:native'), { ok: true });
 });
 
 await test('附件上传到 Blob（KV 降级模式）', async () => {

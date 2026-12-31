@@ -104,6 +104,30 @@ export class SqliteBinding {
     this.sql.put.run(String(key), typeof value === 'string' ? value : String(value), Date.now());
   }
 
+  /** 单事务批量写入，避免备份恢复时每条记录都独立提交。 */
+  async putBatch(entries) {
+    if (!entries.length) return;
+    const now = Date.now();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      entries.forEach(([key, value], index) => {
+        this.sql.put.run(
+          String(key),
+          typeof value === 'string' ? value : String(value),
+          now + index,
+        );
+      });
+      this.db.exec('COMMIT');
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        /* 连接已异常时保留原始错误 */
+      }
+      throw error;
+    }
+  }
+
   async delete(key) {
     this.sql.del.run(String(key));
   }

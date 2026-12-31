@@ -32,8 +32,10 @@ export const BACKUP_PREFIXES = [
   'file:meta:',
 ];
 
-/** 单个导入批次大小；EdgeOne KV 对并发写入较敏感，改为小批量顺序写 */
-const BATCH = 5;
+/** 导出读取并发；KV 包装层会复用请求级缓存并限制并发。 */
+const READ_CONCURRENCY = 32;
+/** 导入准备批次；底层 PG/SQLite 还会按请求体或事务再次分块。 */
+const WRITE_CHUNK = 50;
 
 /** 明确排除的键（第三方凭据、WebDAV 密码） */
 const EXCLUDED_KEYS = new Set(['opt:backup:webdav']);
@@ -137,21 +139,20 @@ async function mergeNotificationSecrets(db, key, value) {
   return out;
 }
 
-/** 读取一组键，尽力把 JSON 解析回对象；解析失败保留原始字符串 */
+/** 受限并发读取键值，尽力把 JSON 解析回对象；解析失败保留原始字符串 */
 async function readValues(kv, keys) {
   const out = {};
-  for (let i = 0; i < keys.length; i += BATCH) {
-    const chunk = keys.slice(i, i + BATCH);
-    const values = await Promise.all(
-      chunk.map(async (key) => {
-        try {
-          return [key, await kv.get(key, 'text')];
-        } catch {
-          return [key, null];
-        }
-      })
-    );
-    for (const [key, raw] of values) {
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(READ_CONCURRENCY, keys.length) }, async () => {
+    while (nextIndex < keys.length) {
+      const key = keys[nextIndex];
+      nextIndex += 1;
+      let raw;
+      try {
+        raw = await kv.get(key, 'text');
+      } catch {
+        raw = null;
+      }
       if (raw === null || raw === undefined) continue;
       try {
         const parsed = JSON.parse(raw);
@@ -160,7 +161,8 @@ async function readValues(kv, keys) {
         out[key] = raw;
       }
     }
-  }
+  });
+  await Promise.all(workers);
   return out;
 }
 
@@ -220,10 +222,42 @@ export function countBackupEntries(obj) {
   return Object.keys(obj.data || {}).filter(isBackupKey).length;
 }
 
+async function prepareImportEntry(db, key, value) {
+  let prepared = await mergeUserSecrets(db, key, value);
+  prepared = await mergeNotificationSecrets(db, key, prepared);
+  return [key, prepared];
+}
+
+async function writeImportEntries(kv, entries) {
+  if (!entries.length) return;
+  if (typeof kv.putBatch === 'function') {
+    await kv.putBatch(entries);
+    return;
+  }
+  for (const [key, value] of entries) {
+    // 字符串也必须按 JSON 写回，否则 getOptions 等读取路径会解析失败。
+    await kv.putJSON(key, value);
+  }
+}
+
+async function deleteImportKeys(kv, keys) {
+  if (!keys.length) return;
+  if (typeof kv.deleteBatch === 'function') {
+    await kv.deleteBatch(keys);
+    return;
+  }
+  for (const key of keys) await kv.delete(key);
+}
+
 /**
  * 导入备份。
  * - merge：写入备份中的键，保留备份之外的数据（默认）
- * - replace：先删除现有内容键再写入，等价于整站还原
+ * - replace：备份数据全部写成功后，删除不属于备份的旧内容键
+ *
+ * 写入按主键 upsert，失败后可使用同一备份幂等重试；opt:installed 单独最后写入，
+ * 避免中途失败时安装锁提前关闭。这里不再为所有键做恢复前快照：PG 上全量 GET
+ * 快照会让一次导入产生约 2N 次串行 Data API 请求，且跨 KV/SQLite/PG 也无法
+ * 提供真正的原子回滚。
  *
  * @param {any} db
  * @param {any} obj 备份对象
@@ -232,62 +266,46 @@ export function countBackupEntries(obj) {
 export async function importBackup(db, obj, { mode = 'merge' } = {}) {
   validateBackup(obj);
 
-  const entries = Object.entries(obj.data).filter(([k]) => isBackupKey(k));
+  const entries = Object.entries(obj.data).filter(([key]) => isBackupKey(key));
   if (!entries.length) throw new Error('备份文件里没有可恢复的数据');
 
-  const keys = entries.map(([k]) => k);
-  const keySet = new Set(keys);
-  // replace 会清理旧键：把现有键也纳入快照，避免清理过程中 KV 报错后
-  // 旧数据被删了一半且无法回滚（EdgeOne KV 最终一致性/偶发错误）。
-  const existingKeys = mode === 'replace' ? (await db.kv.listKeys()).filter(isBackupKey) : [];
-  const snapshotKeys = new Set([...keys, ...existingKeys]);
-  const snapshot = new Map();
-  for (const key of snapshotKeys) {
-    try {
-      snapshot.set(key, await db.kv.get(key, 'text'));
-    } catch {
-      snapshot.set(key, null);
-    }
-  }
-
-  // opt:installed 最后写，避免中途失败时站点被标记为“已安装但数据不全”
-  const ordered = entries
-    .filter(([k]) => k !== 'opt:installed')
-    .concat(entries.filter(([k]) => k === 'opt:installed'));
+  const keySet = new Set(entries.map(([key]) => key));
+  const installedIndex = entries.findIndex(([key]) => key === 'opt:installed');
+  const installedEntry = installedIndex >= 0 ? entries[installedIndex] : null;
+  const dataEntries = entries.filter(([key]) => key !== 'opt:installed');
 
   let written = 0;
   try {
-    for (let i = 0; i < ordered.length; i += BATCH) {
-      const chunk = ordered.slice(i, i + BATCH);
-      for (const [key, value] of chunk) {
-        let prepared = await mergeUserSecrets(db, key, value);
-        prepared = await mergeNotificationSecrets(db, key, prepared);
-        // 导出时所有值都经过 JSON.parse，字符串也必须以 JSON 字符串写回，
-        // 否则 opt:title/theme 会变成裸文本，导致 getOptions 解析失败、全站 500。
-        await db.kv.putJSON(key, prepared);
-        written += 1;
-      }
+    for (let i = 0; i < dataEntries.length; i += WRITE_CHUNK) {
+      const chunk = dataEntries.slice(i, i + WRITE_CHUNK);
+      const prepared = await Promise.all(
+        chunk.map(([key, value]) => prepareImportEntry(db, key, value)),
+      );
+      await writeImportEntries(db.kv, prepared);
+      written += prepared.length;
     }
 
-    // 先写入成功，再清理旧键；删除失败只会留下冗余键，不会破坏现有站点
+    // 先写入成功，再清理旧键；删除失败只会留下冗余键，不会破坏已恢复数据。
     if (mode === 'replace') {
-      const existing = (await db.kv.listKeys()).filter(isBackupKey);
-      for (const key of existing) {
-        if (!keySet.has(key)) await db.kv.delete(key);
-      }
+      const existingKeys = (await db.kv.listKeys()).filter(isBackupKey);
+      const extraKeys = existingKeys.filter((key) => !keySet.has(key));
+      await deleteImportKeys(db.kv, extraKeys);
+    }
+
+    // 安装标记必须在所有数据和 replace 清理完成后单独写入。
+    if (installedEntry) {
+      const prepared = await prepareImportEntry(db, installedEntry[0], installedEntry[1]);
+      await writeImportEntries(db.kv, [prepared]);
+      written += 1;
     }
 
     return { written, mode };
   } catch (err) {
-    for (const [key, raw] of snapshot) {
-      try {
-        if (raw === null || raw === undefined) await db.kv.delete(key);
-        else await db.kv.put(key, raw);
-      } catch {
-        /* 回滚尽力而为 */
-      }
-    }
-    throw err;
+    throw new Error(
+      `备份恢复中断，已成功写入约 ${written}/${entries.length} 项；` +
+      `请根据下方错误处理后使用同一备份重试。原因：${err.message || err}`,
+      { cause: err },
+    );
   }
 }
 

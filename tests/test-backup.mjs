@@ -65,6 +65,20 @@ function makeDb(initial = {}) {
     async putJSON(key, obj) {
       map.set(key, JSON.stringify(obj));
     },
+    async getBatch(keys) {
+      return new Map(keys.map((key) => {
+        const raw = map.get(key);
+        if (raw === undefined) return [key, null];
+        try {
+          return [key, JSON.parse(raw)];
+        } catch {
+          return [key, raw];
+        }
+      }));
+    },
+    async putBatch(entries) {
+      for (const [key, value] of entries) map.set(key, JSON.stringify(value));
+    },
     async delete(key) {
       map.delete(key);
     },
@@ -222,6 +236,36 @@ test('恢复 replace：先清空内容键再写入', async () => {
   assert.ok(target.map.has('sess:keep'), 'replace 不应删除会话（不属于备份范围）');
   assert.ok(target.map.has('post:1'));
   assert.ok(!target.map.has('post:2'), '备份里没有的键不应被写回');
+});
+
+test('恢复时 opt:installed 在所有数据和清理完成后单独写入', async () => {
+  const backup = await exportBackup(makeDb(seed));
+  backup.data['opt:installed'] = 1;
+
+  const target = makeDb({
+    'post:9': JSON.stringify({ cid: 9, title: '旧文章' }),
+  });
+  const writes = [];
+  const originalPutBatch = target.kv.putBatch;
+  const originalPutJSON = target.kv.putJSON;
+  target.kv.putBatch = async (entries) => {
+    writes.push(entries.map(([key]) => key));
+    return originalPutBatch(entries);
+  };
+  target.kv.putJSON = async (key, value) => {
+    writes.push([key]);
+    return originalPutJSON(key, value);
+  };
+
+  await importBackup(target, backup, { mode: 'replace' });
+
+  assert.deepEqual(writes.at(-1), ['opt:installed']);
+  assert.ok(
+    writes.slice(0, -1).every((keys) => !keys.includes('opt:installed')),
+    '安装标记不能出现在前面的批量块中',
+  );
+  assert.equal(JSON.parse(target.map.get('opt:installed')), 1);
+  assert.ok(!target.map.has('post:9'));
 });
 
 test('校验：非法格式、超高版本、缺失 data 都会被拒绝', () => {
