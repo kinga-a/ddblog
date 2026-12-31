@@ -2139,32 +2139,36 @@ await test('KV increment 优先转发原子驱动，缺失时读改写降级', a
 });
 
 // 内存版边缘缓存：模拟 EdgeOne caches.open 返回的 Cache 实例。
-// 真实运行时缓存键由命名空间 + URL + eo.cacheKey 决定，这里按同样规则拼。
+// 实测 EdgeOne 运行时在携带 eo.cacheKey 时以 cacheKey 为准、忽略 Request URL
+//（与文档「命名空间+URL+cacheKey」描述不符），这里按真实行为模拟，
+// 以便跨路径串页这类回归能在本地测试中暴露。
 function makeFakeCaches() {
   const store = new Map();
+  const keyOf = (request) =>
+    request.eo?.cacheKey ? `ck:${request.eo.cacheKey}` : `url:${request.url}`;
   const cache = {
     async match(request) {
-      const key = `${request.url}|${request.eo?.cacheKey || ''}`;
+      const key = keyOf(request);
       return store.get(key) ? store.get(key).clone() : undefined;
     },
     async put(request, response) {
       if (/no-store|private/.test(response.headers.get('Cache-Control') || '')) {
         throw new Error('413');
       }
-      const key = `${request.url}|${request.eo?.cacheKey || ''}`;
-      store.set(key, response.clone());
+      store.set(keyOf(request), response.clone());
     },
   };
   return { store, caches: { open: async () => cache } };
 }
 
 function snapCtx(db, path, { user = null } = {}) {
+  const u = new URL(`https://blog.example.com${path}`);
   return {
     db,
     storageMode: 'postgres',
-    path,
-    request: new Request(`https://blog.example.com${path}`, { method: 'GET' }),
-    url: new URL(`https://blog.example.com${path}`),
+    path: u.pathname,
+    request: new Request(u.href, { method: 'GET' }),
+    url: u,
     user,
     env: {},
     options: { title: 'T', blog: {}, themeAssetsBase: '/x', pageSize: 10 },
@@ -2221,6 +2225,52 @@ await test('PG 前台快照走边缘缓存：命中不再读 PG，版本换代�
     assert.equal(third.status, 200);
   } finally {
     globalThis.caches = origOpen;
+  }
+});
+
+await test('PG 前台快照：不同路径与查询串各自独立缓存，不互相串页', async () => {
+  const fake = makeFakeCaches();
+  const innerKV = new MockKV();
+  innerKV.map.set('snap:ver', '1');
+  innerKV.map.set('opt:installed', '1');
+  const db = new Database(new KV(innerKV), {}, 'postgres');
+  await db.createContent({
+    title: '串页回归甲', slug: 'iso-a', type: 'post', text: '正文A', status: 'publish', authorId: 1,
+  });
+  await db.createContent({
+    title: '串页回归乙', slug: 'iso-b', type: 'post', text: '正文B', status: 'publish', authorId: 1,
+  });
+  const origOpen = globalThis.caches;
+  const OrigRequest = globalThis.Request;
+  globalThis.caches = fake.caches;
+  // Node 的 Request 会丢弃 EdgeOne 扩展的 eo 属性；包一层保留它，
+  // 让 fake 缓存能按真实运行时「只认 cacheKey」的行为检验键隔离。
+  globalThis.Request = class extends OrigRequest {
+    constructor(input, init) {
+      super(input, init);
+      if (init && init.eo) this.eo = init.eo;
+    }
+  };
+  try {
+    const home = await (await handleFrontend(snapCtx(db, '/'))).text();
+    const detail = await (await handleFrontend(snapCtx(db, '/archives/iso-a/'))).text();
+    assert.ok(home.includes('串页回归'), '首页应渲染文章列表');
+    assert.ok(detail.includes('串页回归甲'), '详情页应渲染对应文章');
+    assert.notEqual(home, detail, '首页与详情页不得共享同一份缓存');
+    // 再次访问详情页：命中的必须是详情页自己的缓存
+    const detail2 = await (await handleFrontend(snapCtx(db, '/archives/iso-a/'))).text();
+    assert.equal(detail2, detail, '详情页二次访问应命中自己的缓存');
+    assert.ok(!detail2.includes('串页回归乙</a>'), '详情页缓存不得混入列表页内容');
+    // 不同查询串也不得串页
+    const homeQRes = await handleFrontend(snapCtx(db, '/?x=1'));
+    const homeQ = await homeQRes.text();
+    assert.equal(homeQRes.status, 200);
+    assert.ok(fake.store.size >= 3, '不同 path/search 应产生独立缓存条目');
+    assert.ok([...fake.store.keys()].every((k) => k.startsWith('ck:v')), '缓存键应走 eo.cacheKey');
+    assert.equal(homeQ.length > 0, true);
+  } finally {
+    globalThis.caches = origOpen;
+    globalThis.Request = OrigRequest;
   }
 });
 

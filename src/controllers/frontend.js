@@ -103,12 +103,14 @@ async function openSnapCache(ctx) {
 
 function snapCacheRequest(ctx, ver) {
   const { url } = ctx;
-  // 缓存键由命名空间 + URL + eo.cacheKey 组成；主机名固定为占位值，
+  // 实测 EdgeOne 运行时在携带 eo.cacheKey 时以 cacheKey 为准、忽略 Request URL，
+  // 因此路径与查询串必须编进 cacheKey 本身，否则同一版本下所有页面共享一份
+  // 缓存（谁先渲染其他页面就返回谁的内容）。主机名固定为占位值，
   // 预览域名与正式域名共享同一份快照。
   return new Request(`https://ddblog.snap${url.pathname}${url.search}`, {
     method: 'GET',
     // EdgeOne 边缘函数独立缓存：eo.cacheKey 使读写删走同一缓存空间
-    eo: { cacheKey: `v${ver}` },
+    eo: { cacheKey: `v${ver}:${url.pathname}${url.search}` },
   });
 }
 
