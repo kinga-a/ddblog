@@ -9,6 +9,7 @@ import assert from 'node:assert';
 import { readFile, readdir } from 'node:fs/promises';
 import { pageNav, thumbnail } from '../src/render/html.js';
 import { KV } from '../src/storage/kv.js';
+import { PgKvBinding } from '../src/storage/postgres.js';
 import { BlobStorage } from '../src/storage/blob.js';
 import { Database } from '../src/db.js';
 
@@ -1475,6 +1476,127 @@ await test('KV JSON 读取兼容裸文本，但不吞掉二次读取的存储异
 
   const outage = new KV(makeBinding({ textError: new Error('kv unavailable') }));
   await assert.rejects(outage.getJSON('outage:json'), /kv unavailable/);
+});
+
+await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约', async () => {
+  class FakePgQuery {
+    constructor(client, table) {
+      this.client = client;
+      this.table = table;
+      this.filters = new Map();
+      this.rangeValue = null;
+      this.likeValue = null;
+      this.orderValue = null;
+      this.operation = 'select';
+      this.row = null;
+    }
+
+    select() { this.operation = 'select'; return this; }
+    order(column, options) { this.orderValue = { column, options }; return this; }
+    range(from, to) { this.rangeValue = [from, to]; return this; }
+    like(column, pattern) {
+      this.likeValue = [column, pattern];
+      this.client.lastLike = [column, pattern];
+      return this;
+    }
+    eq(column, value) { this.filters.set(column, value); return this; }
+    upsert(row) { this.operation = 'upsert'; this.row = row; return this; }
+    delete() { this.operation = 'delete'; return this; }
+
+    async maybeSingle() {
+      const key = this.filters.get('key');
+      const value = this.client.rows.get(key);
+      return { data: value ? { value } : null, error: this.client.nextError };
+    }
+
+    async _execute() {
+      if (this.client.nextError) return { data: null, error: this.client.nextError };
+      const key = this.filters.get('key');
+
+      if (this.operation === 'upsert') {
+        this.client.rows.set(this.row.key, this.row.value);
+        return { data: [this.row], error: null };
+      }
+      if (this.operation === 'delete') {
+        this.client.rows.delete(key);
+        return { data: [], error: null };
+      }
+
+      let keys = [...this.client.rows.keys()].sort();
+      if (this.likeValue) {
+        const pattern = this.likeValue[1];
+        const prefix = pattern.slice(0, -1).replace(/\\(.)/g, '$1');
+        keys = keys.filter((item) => item.startsWith(prefix));
+      }
+      if (this.rangeValue) {
+        const [from, to] = this.rangeValue;
+        keys = keys.slice(from, to + 1);
+      }
+      return { data: keys.map((item) => ({ key: item })), error: null };
+    }
+
+    then(resolve, reject) {
+      return this._execute().then(resolve, reject);
+    }
+  }
+
+  class FakePgClient {
+    constructor(rows = []) {
+      this.rows = new Map(rows);
+      this.rpcCalls = [];
+      this.nextError = null;
+    }
+    from(table) { return new FakePgQuery(this, table); }
+    async rpc(name, args) {
+      this.rpcCalls.push({ name, args });
+      if (this.nextError) return { data: null, error: this.nextError };
+      return { data: Number(this.rows.get(args.p_key) || 0) + args.p_delta, error: null };
+    }
+  }
+
+  const client = new FakePgClient([
+    ['user:1', JSON.stringify({ id: 1, name: 'admin' })],
+    ['user:2', JSON.stringify({ id: 2, name: 'editor' })],
+    ['opt:site', JSON.stringify({ title: 'ddblog' })],
+  ]);
+  const pg = new PgKvBinding(client);
+
+  assert.deepEqual(await pg.get('user:1', 'json'), { id: 1, name: 'admin' });
+  assert.equal(await pg.get('missing'), null);
+
+  await pg.put('seq:cid', '12');
+  assert.equal(client.rows.get('seq:cid'), '12');
+  assert.equal(await pg.increment('seq:cid', 3), 15);
+  assert.deepEqual(client.rpcCalls[0], {
+    name: 'kv_increment',
+    args: { p_key: 'seq:cid', p_delta: 3 },
+  });
+
+  const first = await pg.list({ prefix: 'user:', limit: 1 });
+  assert.equal(first.complete, false);
+  assert.equal(first.cursor, '1');
+  assert.deepEqual(first.keys.map((item) => item.key), ['user:1']);
+  const second = await pg.list({ prefix: 'user:', limit: 1, cursor: first.cursor });
+  assert.equal(second.complete, true);
+  assert.deepEqual(second.keys.map((item) => item.key), ['user:2']);
+
+  const escapedClient = new FakePgClient();
+  const escapedPg = new PgKvBinding(escapedClient);
+  await escapedPg.list({ prefix: 'a_b%\\' });
+  assert.equal(escapedClient.lastLike[0], 'key');
+  assert.equal(escapedClient.lastLike[1], 'a\\_b\\%\\\\%');
+
+  await pg.delete('opt:site');
+  assert.equal(client.rows.has('opt:site'), false);
+
+  client.nextError = { message: 'permission denied' };
+  await assert.rejects(pg.get('user:1', 'text'), /PostgreSQL KV get 失败：permission denied/);
+
+  // Database 实际使用的是 KV 包装层；确认 PG binding 能承接 JSON/墓碑语义。
+  client.nextError = null;
+  const wrapped = new KV(pg);
+  await wrapped.putJSON('opt:pg', { ok: true });
+  assert.deepEqual(await wrapped.getJSON('opt:pg'), { ok: true });
 });
 
 await test('附件上传到 Blob（KV 降级模式）', async () => {

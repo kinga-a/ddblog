@@ -13,7 +13,7 @@
 ## 亮点
 
 - **零服务器**：全部逻辑运行在 EdgeOne 边缘函数，不需要 PHP / MySQL
-- **双存储后端**：EdgeOne KV + Blob，或本地单个 SQLite 文件
+- **多存储后端**：EdgeOne KV + Blob、本地 SQLite，或 EdgeOne Makers PostgreSQL（KV 兼容文档层）
 - **5iblog 主题复刻**：复用原主题 CSS/JS/表情/字体图标，灯箱、代码高亮、点赞、浏览量、Owo 表情、画图评论、暗色模式
 - **文章自定义路径**：`/archives/<slug>/`，同时保留 `/archives/<cid>/` 旧链接
 - **安装向导**：首次访问自动进入 `/install`，创建管理员
@@ -96,6 +96,8 @@ docker compose up -d --build
 | `PORT` | `5173` | 监听端口 |
 | `HOST` | `0.0.0.0` | 监听地址 |
 | `DB_PATH` | `data/blog.sqlite` | SQLite 路径（相对项目根或绝对路径） |
+| `STORAGE_DRIVER` | 自动 | 设为 `postgres` 且提供 PG 环境变量时，本地服务使用 PostgreSQL Data API |
+| `MY_PG_URL` / `MY_PG_SECRET_KEY` | 空 | EdgeOne Makers PostgreSQL Data API 地址与服务端密钥；也支持 `PG_BINDING_ALIAS` 指定其他前缀 |
 | `MAX_BODY_BYTES` | `26214400`（25 MB） | 单请求体上限 |
 | `MAX_UPLOAD_BYTES` | 本地 20 MB / 平台 950 KB | 单附件上限 |
 | `COMMENT_RATE_LIMIT` | `5` | 评论频率上限（1–100） |
@@ -123,14 +125,16 @@ docker compose up -d --build
    - 输出目录：`./public`
    - 边缘函数目录：`edge-functions/`
 
-### 2. 绑定 KV（必须）
+### 2. 绑定 KV（使用 PostgreSQL 时可选）
+
+默认部署需要 KV：
 
 - 控制台「存储 → KV」开通并创建命名空间
 - 项目设置 → KV 存储 → 绑定
 - **运行时变量名必须是 `BLOG_KV`**（见 `src/config.js`）
 - 重新部署使绑定生效
 
-未绑定 KV 时页面会返回 500 并提示。
+未配置 PostgreSQL 且未绑定 KV 时，页面会返回 500 并提示。
 
 ### 3. Blob（可选，附件上传）
 
@@ -139,13 +143,24 @@ docker compose up -d --build
 - 不支持 Blob 时降级 KV（单文件 ≤ 25 MB）
 - Edge Functions 请求体上限 **1 MB**，经函数上传的附件实际约 ≤ 950 KB
 
-### 4. 安装
+### 4. 可选：使用 PostgreSQL 替代 KV 文档存储
+
+项目提供 PostgreSQL KV 兼容层，适合在 EdgeOne Makers 中测试托管 PostgreSQL：
+
+1. 在 PostgreSQL SQL 控制台执行 `db/migrations/0001_kv.sql`，创建 `kv`、`blobs` 表和 `kv_increment()` 原子自增函数。
+2. 绑定 PostgreSQL 后，确保云函数可读取 `MY_PG_URL` 与 `MY_PG_SECRET_KEY`（密钥只能在服务端使用）。
+3. 重新部署；检测到完整 PG 配置后，数据层会使用 PostgreSQL，后台「存储后端」显示为 `PostgreSQL`。
+4. 从旧 KV/SQLite 迁移时，可先在旧后台导出备份，再在新 PG 实例的后台导入；备份格式仍保持 `5iblog-backup` 不变。
+
+当前 PG 层先对齐 KV 的 `get/put/delete/list/increment` 契约，业务层和备份恢复无需分叉；后续可在同一库内按文章、评论、分类等热点实体增量拆分为正式关系表。未执行建表脚本或 PG 初始化失败时，Edge 运行时会回退到 `BLOG_KV`。
+
+### 5. 安装
 
 1. 访问域名 → `/install`
 2. 填写站点名称、管理员用户名/邮箱/密码
 3. 完成后访问 `/admin` 登录
 
-### 5. EdgeOne 环境变量
+### 6. EdgeOne 环境变量
 
 | 变量 | 说明 |
 |---|---|
@@ -154,6 +169,8 @@ docker compose up -d --build
 | `CAPTCHA_SECRET` | 建议配置 32+ 位随机串；未设置时用 KV 自动生成，首次并发可能不一致 |
 | `ADMIN_TRUST_PROXY` | 为 `1` 时信任代理 IP 头；需确认边缘会覆写这些头 |
 | `ADMIN_ALLOW_IPS` | 可选后台/MCP IP 白名单 |
+| `MY_PG_URL` / `MY_PG_SECRET_KEY` | 可选 PostgreSQL Data API 配置；配置后优先使用 PG KV 兼容层 |
+| `PG_BINDING_ALIAS` | 可选 PG 变量前缀，默认 `MY_PG` |
 | `LOG_SINK_URL` / `LOG_SINK_TOKEN` | 可选日志中转（见 `docs/edgeone-logging.md`） |
 
 > EdgeOne Functions CPU 为 200ms。密码哈希默认已降到 **100k** 次 PBKDF2，适配边缘限制；本地可设 `PASSWORD_ITERATIONS=600000` 提高强度。

@@ -1,0 +1,144 @@
+/**
+ * EdgeOne Makers PostgreSQL KV 绑定
+ *
+ * ddblog 的业务层长期建立在 KV 文档模型上。第一阶段不强行重写 50+ 个
+ * Database 方法，而是让 PostgreSQL 实现与 EdgeOne KV / SQLiteBinding 相同的
+ * 最小契约（get/put/delete/list/increment），从而：
+ *   - Database、备份恢复、索引和控制器无需分叉；
+ *   - EdgeOne PG 通过官方 HTTPS Data API 访问，不需要 TCP 连接池；
+ *   - 后续可在同一库内逐步增加关系表，把热点查询从 JSON 文档迁移出去。
+ *
+ * 建表与原子自增函数见 db/migrations/0001_kv.sql。
+ */
+
+const DEFAULT_ALIAS = 'MY_PG';
+
+function escapeLikePattern(prefix) {
+  return String(prefix).replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+function throwSdkError(action, error) {
+  const message = error?.message || String(error || 'unknown error');
+  const err = new Error(`PostgreSQL KV ${action} 失败：${message}`);
+  err.cause = error;
+  throw err;
+}
+
+export class PgKvBinding {
+  /**
+   * @param {object} client @edgeone/makers-pg 客户端或兼容 query builder
+   * @param {{table?: string, incrementRpc?: string}} [options]
+   */
+  constructor(client, options = {}) {
+    this.client = client;
+    this.table = options.table || 'kv';
+    this.incrementRpc = options.incrementRpc || 'kv_increment';
+  }
+
+  async get(key, type = 'text') {
+    const mode = typeof type === 'string' ? type : type?.type || 'text';
+    const { data, error } = await this.client
+      .from(this.table)
+      .select('value')
+      .eq('key', String(key))
+      .maybeSingle();
+
+    if (error) throwSdkError('get', error);
+    if (!data || data.value == null) return null;
+
+    const value = String(data.value);
+    if (mode === 'json' || mode === 'array') return JSON.parse(value);
+    if (mode === 'arrayBuffer') return new TextEncoder().encode(value).buffer;
+    return value;
+  }
+
+  async put(key, value) {
+    const row = {
+      key: String(key),
+      value: typeof value === 'string' ? value : String(value),
+      updated_at: Date.now(),
+    };
+    const { error } = await this.client.from(this.table).upsert(row);
+    if (error) throwSdkError('put', error);
+  }
+
+  async delete(key) {
+    const { error } = await this.client
+      .from(this.table)
+      .delete()
+      .eq('key', String(key));
+    if (error) throwSdkError('delete', error);
+  }
+
+  /**
+   * 前缀列举。返回结构与 EdgeOne KV / SQLiteBinding 对齐：
+   * { keys: [{ key }], complete, cursor }
+   *
+   * 当前使用 offset 游标。ddblog 的前缀遍历最多数千键，且 KV 包装层按页顺序
+   * 拉取；若未来单前缀达到十万级，可再改成最后一个 key 的 keyset 分页。
+   */
+  async list({ prefix = '', limit = 1000, cursor = null } = {}) {
+    const size = Math.max(1, Math.min(1000, Number(limit) || 1000));
+    const offset = cursor == null || cursor === '' ? 0 : Math.max(0, Number(cursor) || 0);
+
+    let query = this.client
+      .from(this.table)
+      .select('key')
+      .order('key', { ascending: true })
+      .range(offset, offset + size);
+
+    if (prefix) {
+      query = query.like('key', `${escapeLikePattern(prefix)}%`);
+    }
+
+    const { data, error } = await query;
+    if (error) throwSdkError('list', error);
+
+    const rows = Array.isArray(data) ? data : [];
+    const complete = rows.length <= size;
+    return {
+      keys: rows.slice(0, size).map((row) => ({ key: row.key, name: row.key })),
+      complete,
+      cursor: complete ? null : String(offset + size),
+    };
+  }
+
+  /** 原子自增；依赖迁移中的 kv_increment() RPC，避免读改写竞争。 */
+  async increment(key, by = 1) {
+    const { data, error } = await this.client.rpc(this.incrementRpc, {
+      p_key: String(key),
+      p_delta: Number(by) || 1,
+    });
+    if (error) throwSdkError('increment', error);
+
+    const scalar = Array.isArray(data) ? data[0]?.[this.incrementRpc] ?? data[0] : data;
+    const next = Number(scalar);
+    if (!Number.isFinite(next)) {
+      throw new Error(`PostgreSQL KV increment 返回了非法数值：${String(scalar)}`);
+    }
+    return next;
+  }
+}
+
+/**
+ * 从 EdgeOne 注入的环境变量创建 PG KV。
+ * 默认绑定前缀为 MY_PG，可通过 PG_BINDING_ALIAS 改成 DB / PG 等。
+ */
+export async function createPostgresBinding(env = {}) {
+  const nodeEnv = globalThis.process?.env || {};
+  const alias = String(env.PG_BINDING_ALIAS || nodeEnv.PG_BINDING_ALIAS || DEFAULT_ALIAS)
+    .replace(/[^A-Z0-9_]/gi, '_')
+    .toUpperCase();
+  const url = env[`${alias}_URL`] || nodeEnv[`${alias}_URL`];
+  const secretKey = env[`${alias}_SECRET_KEY`] || nodeEnv[`${alias}_SECRET_KEY`];
+
+  if (!url || !secretKey) return null;
+
+  const sdk = await import('@edgeone/makers-pg');
+  const createClient = sdk.createClient || sdk.default?.createClient;
+  if (typeof createClient !== 'function') {
+    throw new Error('@edgeone/makers-pg 未正确导出 createClient');
+  }
+
+  return new PgKvBinding(createClient(url, secretKey));
+}

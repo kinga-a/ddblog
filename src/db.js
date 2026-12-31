@@ -65,8 +65,8 @@ export class Database {
   constructor(kv, blob, storageMode = 'kv') {
     this.kv = kv;
     this.blob = blob;
-    // 存储后端标识：EdgeOne 用 KV + Blob，本地/容器用 SQLite + 本地文件
-    this.storageMode = storageMode === 'sqlite' ? 'sqlite' : 'kv';
+    // 存储后端标识：EdgeOne KV、本地 SQLite 或 PostgreSQL KV 兼容层
+    this.storageMode = ['sqlite', 'postgres'].includes(storageMode) ? storageMode : 'kv';
     this.index = createIndexStore(kv);
   }
 
@@ -1053,8 +1053,16 @@ export class Database {
 
 /** 工厂：从 EdgeOne 请求上下文创建 Database */
 export async function createDatabase(env) {
-  const { getKV } = await import('./storage/kv.js');
-  const kv = getKV(env);
+  const { KV, getKV } = await import('./storage/kv.js');
+  const { createPostgresBinding } = await import('./storage/postgres.js');
+
+  const pgBinding = await createPostgresBinding(env).catch((error) => {
+    console.error('[storage] PostgreSQL 初始化失败，回退 KV：', error?.message || error);
+    return null;
+  });
+
+  const storageMode = pgBinding ? 'postgres' : 'kv';
+  const kv = pgBinding ? new KV(pgBinding) : getKV(env);
   const blob = new BlobStorage(kv);
   // 附件存储初始化失败不能拖垮整个站点：降级为 KV 通道即可。
   // 未绑定 Blob 时 getStore 会抛 MISSING_ENVIRONMENT，这里兜住。
@@ -1063,5 +1071,5 @@ export async function createDatabase(env) {
   } catch (e) {
     blob.mode = 'kv';
   }
-  return new Database(kv, blob);
+  return new Database(kv, blob, storageMode);
 }
