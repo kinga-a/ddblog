@@ -96,9 +96,28 @@ export class KV {
     this._memo.set(`json:${key}`, Promise.resolve(null));
   }
 
-  /** 批量获取多个 key（受限并发，复用请求级缓存） */
+  /** 批量获取多个 key（优先底层单语句批量读，否则受限并发并复用请求级缓存） */
   async getBatch(keys, { concurrency = 16 } = {}) {
     if (!keys.length) return new Map();
+
+    if (typeof this.binding.getBatch === 'function') {
+      try {
+        const nativeValues = await this.binding.getBatch(keys, 'json');
+        const values = keys.map((key) => {
+          let value = nativeValues instanceof Map
+            ? nativeValues.get(key)
+            : nativeValues?.[key];
+          if (value && value.__deleted) value = null;
+          value = value ?? null;
+          this._memo.set(`json:${key}`, Promise.resolve(value));
+          return value;
+        });
+        return new Map(keys.map((key, index) => [key, values[index]]));
+      } catch {
+        // 旧版绑定或 IN 查询受限时降级为并发单 key 读取，保持接口可用。
+      }
+    }
+
     const values = new Array(keys.length);
     await runWithConcurrency(keys, concurrency, async (key, index) => {
       values[index] = await this.getJSON(key);

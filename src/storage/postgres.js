@@ -24,6 +24,15 @@ function throwSdkError(action, error) {
   throw err;
 }
 
+function parseJsonValue(value) {
+  if (value == null) return null;
+  try {
+    return JSON.parse(String(value));
+  } catch {
+    return null;
+  }
+}
+
 function chunkRowsBySize(rows, maxCount = 25, maxBytes = 400_000) {
   const chunks = [];
   let current = [];
@@ -72,6 +81,41 @@ export class PgKvBinding {
     if (mode === 'json' || mode === 'array') return JSON.parse(value);
     if (mode === 'arrayBuffer') return new TextEncoder().encode(value).buffer;
     return value;
+  }
+
+  /**
+   * 批量读取。Database 的一次列表渲染会按统计、分类、标签、评论发起多组
+   * key 查询；用 PostgREST 的 in 过滤把同组 SELECT 合并，避免几十次串行往返。
+   * 返回值与 get(keys, 'json') 的解析结果对齐，缺失 key 不放入 Map。
+   */
+  async getBatch(keys, type = 'json') {
+    const mode = typeof type === 'string' ? type : type?.type || 'json';
+    const uniqueKeys = [...new Set((keys || []).map((key) => String(key)))];
+    const result = new Map();
+    if (!uniqueKeys.length) return result;
+
+    const chunkSize = 100;
+    for (let i = 0; i < uniqueKeys.length; i += chunkSize) {
+      const chunk = uniqueKeys.slice(i, i + chunkSize);
+      const { data, error } = await this.client
+        .from(this.table)
+        .select('key,value')
+        .in('key', chunk);
+
+      if (error) {
+        throwSdkError(
+          `getBatch 第 ${Math.floor(i / chunkSize) + 1} 块（${chunk[0]} 等 ${chunk.length} 项）`,
+          error,
+        );
+      }
+
+      for (const row of Array.isArray(data) ? data : []) {
+        if (!row || row.key == null) continue;
+        const raw = String(row.value);
+        result.set(row.key, mode === 'text' ? raw : parseJsonValue(raw));
+      }
+    }
+    return result;
   }
 
   async put(key, value) {

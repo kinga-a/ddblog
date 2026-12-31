@@ -100,6 +100,36 @@ export class SqliteBinding {
     return row.value;
   }
 
+  /** 单语句批量读取，返回解析后的 JSON Map；缺失 key 不放入结果。 */
+  async getBatch(keys, type = 'json') {
+    const mode = typeof type === 'string' ? type : type?.type || 'json';
+    const uniqueKeys = [...new Set((keys || []).map((key) => String(key)))];
+    const result = new Map();
+    if (!uniqueKeys.length) return result;
+
+    const chunkSize = 500;
+    for (let i = 0; i < uniqueKeys.length; i += chunkSize) {
+      const chunk = uniqueKeys.slice(i, i + chunkSize);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = this.db
+        .prepare(`SELECT key, value FROM kv WHERE key IN (${placeholders})`)
+        .all(...chunk);
+
+      for (const row of rows) {
+        if (mode === 'text') {
+          result.set(row.key, row.value);
+          continue;
+        }
+        try {
+          result.set(row.key, JSON.parse(row.value));
+        } catch {
+          result.set(row.key, null);
+        }
+      }
+    }
+    return result;
+  }
+
   async put(key, value) {
     this.sql.put.run(String(key), typeof value === 'string' ? value : String(value), Date.now());
   }

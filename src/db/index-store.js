@@ -13,10 +13,13 @@ export function createIndexStore(kv) {
     async load(key) {
       const now = Date.now();
       const hit = CACHE.get(key);
-      if (hit && now - hit.at < INDEX_CACHE_TTL) return [...hit.data];
-      const data = (await kv.getJSON(key)) || [];
+      if (hit && now - hit.at < INDEX_CACHE_TTL) {
+        return Array.isArray(hit.data) ? [...hit.data] : hit.data;
+      }
+      const stored = await kv.getJSON(key);
+      const data = stored == null ? [] : stored;
       CACHE.set(key, { data, at: now });
-      return [...data];
+      return Array.isArray(data) ? [...data] : data;
     },
     async put(key, value) {
       await kv.putJSON(key, value);

@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert';
 import { readFile, readdir } from 'node:fs/promises';
-import { pageNav, thumbnail } from '../src/render/html.js';
+import { isoDate, pageNav, thumbnail } from '../src/render/html.js';
 import { KV } from '../src/storage/kv.js';
 import { PgKvBinding } from '../src/storage/postgres.js';
 import { BlobStorage } from '../src/storage/blob.js';
@@ -1486,6 +1486,7 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
       this.filters = new Map();
       this.rangeValue = null;
       this.likeValue = null;
+      this.inFilter = null;
       this.orderValue = null;
       this.operation = 'select';
       this.row = null;
@@ -1503,6 +1504,11 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
     like(column, pattern) {
       this.likeValue = [column, pattern];
       this.client.lastLike = [column, pattern];
+      return this;
+    }
+    in(column, values) {
+      this.inFilter = [column, values];
+      this.client.lastIn = [column, values];
       return this;
     }
     eq(column, value) { this.filters.set(column, value); return this; }
@@ -1536,6 +1542,10 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
       }
 
       let keys = [...this.client.rows.keys()].sort();
+      if (this.inFilter) {
+        const wanted = new Set(this.inFilter[1]);
+        keys = keys.filter((item) => wanted.has(item));
+      }
       if (this.likeValue) {
         const pattern = this.likeValue[1];
         const prefix = pattern.slice(0, -1).replace(/\\(.)/g, '$1');
@@ -1545,7 +1555,10 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
         const [from, to] = this.rangeValue;
         keys = keys.slice(from, to + 1);
       }
-      return { data: keys.map((item) => ({ key: item })), error: null };
+      return {
+        data: keys.map((item) => ({ key: item, value: this.client.rows.get(item) })),
+        error: null,
+      };
     }
 
     then(resolve, reject) {
@@ -1594,6 +1607,12 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
   assert.equal(client.rows.get('batch:1'), JSON.stringify({ n: 1 }));
   assert.equal(client.rows.get('batch:2'), JSON.stringify({ n: 2 }));
 
+  const batch = await pg.getBatch(['user:1', 'user:2', 'missing', 'user:1']);
+  assert.deepEqual(batch.get('user:1'), { id: 1, name: 'admin' });
+  assert.deepEqual(batch.get('user:2'), { id: 2, name: 'editor' });
+  assert.equal(batch.has('missing'), false);
+  assert.deepEqual(client.lastIn, ['key', ['user:1', 'user:2', 'missing']]);
+
   const first = await pg.list({ prefix: 'user:', limit: 1 });
   assert.equal(first.complete, false);
   assert.equal(first.cursor, '1');
@@ -1629,6 +1648,21 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
   await nativeKV.putBatch([['opt:native', { ok: true }]]);
   assert.deepEqual(nativeRows, [['opt:native', JSON.stringify({ ok: true })]]);
   assert.deepEqual(await nativeKV.getJSON('opt:native'), { ok: true });
+
+  const nativeReadKV = new KV({
+    async getBatch(keys) {
+      return new Map(keys.map((key) => [key, key === 'deleted' ? { __deleted: 1 } : { key }]));
+    },
+  });
+  const nativeRead = await nativeReadKV.getBatch(['a', 'deleted']);
+  assert.deepEqual(nativeRead.get('a'), { key: 'a' });
+  assert.equal(nativeRead.get('deleted'), null);
+});
+
+await test('异常日期不会生成 Invalid Date 的 ISO 字符串', async () => {
+  assert.equal(isoDate('not-a-date'), '');
+  assert.equal(isoDate(0), '');
+  assert.match(isoDate(1798721839), /^\d{4}-\d{2}-\d{2}T/);
 });
 
 await test('附件上传到 Blob（KV 降级模式）', async () => {

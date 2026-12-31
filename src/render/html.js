@@ -47,8 +47,21 @@ export function avatarUrl(mail, size = 100, avatarSource = 'weavatar') {
   return `${base}${md5Hex(email)}?d=mp&s=${size}`;
 }
 
+export function validDate(ts) {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const d = new Date(n * 1000);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function isoDate(ts) {
+  const d = validDate(ts);
+  return d ? d.toISOString() : '';
+}
+
 export function formatDate(ts, fmt = 'Y-m-d') {
-  const d = new Date(ts * 1000);
+  const d = validDate(ts);
+  if (!d) return '';
   const pad = (n) => String(n).padStart(2, '0');
   return fmt
     .replace(/Y/g, d.getFullYear())

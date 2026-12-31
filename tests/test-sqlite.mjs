@@ -97,6 +97,27 @@ test('安装配置与用户', async () => {
   assert.equal((await db.listUsers()).length, 1);
 });
 
+test('分类索引损坏时从 meta 详情键重建', async () => {
+  await kv.putJSON('meta:90', {
+    mid: 90,
+    type: 'category',
+    name: '恢复分类',
+    slug: 'restore',
+    count: 0,
+    order: 0,
+  });
+  await kv.putJSON('idx:metas', { broken: true });
+
+  const metas = await db.listMetas('category');
+  assert.equal(metas.length, 1);
+  assert.equal(metas[0].mid, 90);
+  assert.equal(metas[0].slug, 'restore');
+
+  const repairedIndex = await kv.getJSON('idx:metas');
+  assert.ok(Array.isArray(repairedIndex));
+  assert.equal(repairedIndex[0].mid, 90);
+});
+
 test('内容 / 分类 / 标签 / 索引 / 统计', async () => {
   const category = await db.createMeta({ type: 'category', name: '技术', slug: 'tech' });
   const tag = await db.createMeta({ type: 'tag', name: 'EdgeOne', slug: 'edgeone' });

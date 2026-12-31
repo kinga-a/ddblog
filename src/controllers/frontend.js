@@ -18,7 +18,7 @@ import { currentUser, parseCookies } from '../auth/session.js';
 import { verifyPassword, randomHex } from '../auth/password.js';
 import * as theme from '../render/theme-5iblog.js';
 import { plainExcerpt } from '../render/markdown.js';
-import { escapeHtml, parseStickIds } from '../render/html.js';
+import { escapeHtml, isoDate, parseStickIds } from '../render/html.js';
 import { sameOrigin } from '../auth/session.js';
 import { handleBlogApi } from './5iblog-api.js';
 import { runHooks } from '../plugins.js';
@@ -721,8 +721,8 @@ ${items
     <title>${escapeHtml(p.title)}</title>
     <id>${siteUrl}${theme.permalink(p)}</id>
     <link rel="alternate" href="${siteUrl}${theme.permalink(p)}" />
-    <published>${new Date(p.created * 1000).toISOString()}</published>
-    <updated>${new Date(p.modified * 1000).toISOString()}</updated>
+    ${isoDate(p.created) ? `<published>${isoDate(p.created)}</published>` : ''}
+    ${isoDate(p.modified || p.created) ? `<updated>${isoDate(p.modified || p.created)}</updated>` : ''}
     <summary>${escapeHtml(plainExcerpt(p.text, 200))}</summary>
   </entry>`
   )
@@ -744,8 +744,10 @@ async function handleSitemap(ctx) {
     db.listMetas('category'),
     db.listMetas('tag'),
   ]);
-  const url = (loc, modified, freq, pri) =>
-    `  <url><loc>${escapeHtml(loc)}</loc>${modified ? `<lastmod>${new Date(modified * 1000).toISOString()}</lastmod>` : ''}<changefreq>${freq}</changefreq><priority>${pri}</priority></url>`;
+  const url = (loc, modified, freq, pri) => {
+    const lastmod = isoDate(modified);
+    return `  <url><loc>${escapeHtml(loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}<changefreq>${freq}</changefreq><priority>${pri}</priority></url>`;
+  };
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${url(`${site}/`, null, 'daily', '1.0')}

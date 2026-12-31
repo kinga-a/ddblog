@@ -183,9 +183,70 @@ export class Database {
   }
 
   // ---------- 索引维护 ----------
-  /** 读取索引并复用进程内缓存；返回浅拷贝，调用方可安全修改数组结构 */
+  /** 读取索引并复用进程内缓存；结构损坏时从详情键重建，避免整站前台 500 */
   async #loadCachedIndex(key) {
-    return this.index.load(key);
+    const data = await this.index.load(key);
+    if (this.#indexIsValid(key, data)) return data;
+    return await this.#repairIndex(key, data);
+  }
+
+  #indexIdField(key) {
+    if (key === 'idx:posts') return 'cid';
+    if (key === 'idx:metas') return 'mid';
+    if (key === 'idx:cmts') return 'coid';
+    return null;
+  }
+
+  #indexIsValid(key, data) {
+    if (!Array.isArray(data)) return false;
+    const idField = this.#indexIdField(key);
+    if (!idField) return true;
+    return data.every((entry) => (
+      entry && typeof entry === 'object' && entry[idField] != null
+    ));
+  }
+
+  async #repairIndex(key, badData) {
+    console.error('[db] 索引结构异常，尝试从详情键重建:', key, typeof badData);
+    if (key === 'idx:posts') return await this.#rebuildPostIndex();
+    if (key === 'idx:metas') return await this.#rebuildMetaIndex();
+    if (key === 'idx:cmts') return await this.#rebuildCommentIndex();
+    return [];
+  }
+
+  async #rebuildMetaIndex() {
+    const keys = (await this.kv.listKeys('meta:')).filter((key) => /^meta:[^:]+$/.test(key));
+    const rows = await this.kv.getBatch(keys);
+    const entries = [];
+    for (const meta of rows.values()) {
+      if (!meta || meta.mid == null) continue;
+      entries.push({
+        mid: meta.mid,
+        type: meta.type || 'category',
+        slug: meta.slug || String(meta.mid),
+      });
+    }
+    entries.sort((a, b) => a.mid - b.mid);
+    await this.#putIndex('idx:metas', entries);
+    return entries;
+  }
+
+  async #rebuildCommentIndex() {
+    const keys = (await this.kv.listKeys('cmt:')).filter((key) => /^cmt:[^:]+$/.test(key));
+    const rows = await this.kv.getBatch(keys);
+    const entries = [];
+    for (const comment of rows.values()) {
+      if (!comment || comment.coid == null || comment.cid == null) continue;
+      entries.push({
+        coid: comment.coid,
+        cid: comment.cid,
+        created: Number(comment.created) || 0,
+        status: comment.status || 'approved',
+      });
+    }
+    entries.sort((a, b) => b.created - a.created);
+    await this.#putIndex('idx:cmts', entries);
+    return entries;
   }
 
   /** 写入索引后立即失效，保证同进程内读到自己刚写的数据 */
@@ -367,21 +428,21 @@ export class Database {
    * 从正文键重建文章索引，清理删除失败留下的幽灵条目。
    * 用于 MCP rebuild_index / 后台修复，不依赖现有 idx:posts。
    */
-  async rebuildContentIndex() {
-    await this.#bumpSnap();
-    const keys = (await this.kv.listKeys()).filter((k) => k.startsWith('post:'));
+  async #rebuildPostIndex() {
+    const keys = (await this.kv.listKeys()).filter((k) => /^post:[^:]+$/.test(k));
+    const rows = await this.kv.getBatch(keys);
     const entries = [];
-    for (const key of keys) {
-      let row = null;
-      try {
-        row = await this.kv.getJSON(key);
-      } catch {
-        row = null;
-      }
-      if (row && row.cid) entries.push(this.#indexEntry(row));
+    for (const row of rows.values()) {
+      if (row && row.cid != null) entries.push(this.#indexEntry(row));
     }
     entries.sort((a, b) => b.created - a.created);
     await this.#savePostIndex(entries);
+    return entries;
+  }
+
+  async rebuildContentIndex() {
+    await this.#bumpSnap();
+    const entries = await this.#rebuildPostIndex();
     return entries.length;
   }
 
@@ -762,9 +823,16 @@ export class Database {
     return await this.#loadCachedIndex('idx:metas');
   }
   async listMetas(type) {
-    const idx = (await this.#loadMetaIndex()).filter((m) => !type || m.type === type);
+    const idx = (await this.#loadMetaIndex())
+      .filter((m) => m && m.mid != null && (!type || m.type === type));
     const values = await this.kv.getBatch(idx.map((m) => `meta:${m.mid}`));
-    const out = [...values.values()].filter(Boolean);
+    const out = [...values.values()]
+      .filter((m) => m && m.mid != null)
+      .map((m) => ({
+        ...m,
+        slug: m.slug || String(m.mid),
+        name: m.name || String(m.mid),
+      }));
     out.sort((a, b) => (a.order || 0) - (b.order || 0));
     return out;
   }
