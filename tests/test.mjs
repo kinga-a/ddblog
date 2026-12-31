@@ -1453,6 +1453,30 @@ await test('友链插件：mode=links 页面渲染', async () => {
   assert.ok(html.includes('https://qq.com'));
 });
 
+await test('KV JSON 读取兼容裸文本，但不吞掉二次读取的存储异常', async () => {
+  const makeBinding = ({ text, textError }) => ({
+    async get(key, opts) {
+      if (opts?.type === 'json') throw new SyntaxError('Unexpected token');
+      if (textError) throw textError;
+      return typeof text === 'function' ? text(key) : text;
+    },
+    async put() {},
+    async delete() {},
+  });
+
+  const legacy = new KV(makeBinding({ text: '{"ok":true,"n":1}' }));
+  assert.deepEqual(await legacy.getJSON('legacy:json'), { ok: true, n: 1 });
+
+  const broken = new KV(makeBinding({ text: 'not-json' }));
+  assert.equal(await broken.getJSON('broken:json'), null);
+
+  const tombstone = new KV(makeBinding({ text: '{"__deleted":1}' }));
+  assert.equal(await tombstone.getJSON('deleted:json'), null);
+
+  const outage = new KV(makeBinding({ textError: new Error('kv unavailable') }));
+  await assert.rejects(outage.getJSON('outage:json'), /kv unavailable/);
+});
+
 await test('附件上传到 Blob（KV 降级模式）', async () => {
   const boundary = '----test' + Date.now();
   const fileBody = [

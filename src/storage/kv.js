@@ -32,19 +32,20 @@ export class KV {
         if (type === 'json') return value && value.__deleted ? null : value;
         return value === TOMBSTONE ? null : value;
       } catch (err) {
+        if (type !== 'json') throw err;
+
         // 兼容坏数据：旧版恢复可能把 JSON 字符串写成裸文本。
-        // JSON 读取失败时回退文本再解析，解析仍失败返回 null，避免全站 500。
-        if (type === 'json') {
-          try {
-            const text = await this.binding.get(key, { type: 'text' });
-            if (text == null || text === TOMBSTONE) return null;
-            const parsed = JSON.parse(text);
-            return parsed && parsed.__deleted ? null : parsed;
-          } catch {
-            return null;
-          }
+        // 仅把“内容无法解析”降级为 null；第二次读取仍是 KV 服务异常时继续抛出，
+        // 避免把网络、权限或限流故障误判成 key 不存在。
+        const text = await this.binding.get(key, { type: 'text' });
+        if (text == null || text === TOMBSTONE) return null;
+
+        try {
+          const parsed = JSON.parse(text);
+          return parsed && parsed.__deleted ? null : parsed;
+        } catch {
+          return null;
         }
-        throw err;
       }
     });
     this._memo.set(memoKey, p);
