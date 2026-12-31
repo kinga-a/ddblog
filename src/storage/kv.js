@@ -90,6 +90,22 @@ export class KV {
     this._memo.set(`json:${key}`, Promise.resolve(obj));
     this._memo.set(`text:${key}`, Promise.resolve(text));
   }
+  /**
+   * 原子自增。PG/SQLite binding 提供 increment RPC/原子 SQL；Edge KV 没有该能力，
+   * 退化为请求内读改写（与历史行为一致）。
+   */
+  async increment(key, by = 1) {
+    if (typeof this.binding.increment === 'function') {
+      return await this.binding.increment(String(key), Number(by) || 1);
+    }
+
+    const delta = Number(by) || 1;
+    const current = parseInt(await this.get(key), 10) || 0;
+    const next = current + delta;
+    await this.put(key, String(next));
+    return next;
+  }
+
   async delete(key) {
     let removed = false;
     try {

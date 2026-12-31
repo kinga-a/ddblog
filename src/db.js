@@ -68,6 +68,7 @@ export class Database {
     this.storageMode = ['sqlite', 'postgres'].includes(storageMode) ? storageMode : 'kv';
     // PG 关系投影读路径开关；仅影响读取，权威写入和备份格式仍走 KV 文档层。
     this.postsRelationEnabled = options.postsRelationEnabled !== false;
+    this.metrics = kv.metrics || null;
     this.index = createIndexStore(kv);
   }
 

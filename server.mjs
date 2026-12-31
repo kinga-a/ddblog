@@ -87,7 +87,9 @@ let startupState = '未安装，首次访问将进入 /install';
 
 /** 每个请求都新建 Database：KV 包装里的读缓存是请求级的，不能跨请求复用 */
 const createDatabase = async () => {
-  const { kv, blob, driver } = await createRequestStorage(storage);
+  const { kv, blob, driver } = await createRequestStorage(storage, {
+    env: process.env,
+  });
   return new Database(kv, blob, driver, {
     postsRelationEnabled: process.env.PG_POSTS_READ !== '0',
   });

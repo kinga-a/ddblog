@@ -19,6 +19,11 @@ import { CONFIG } from '../config.js';
 import { KV, getKvBinding } from './kv.js';
 import { BlobStorage } from './blob.js';
 import { createPostgresBinding, resolvePostgresConfig } from './postgres.js';
+import {
+  StorageMetrics,
+  createTimedBinding,
+  storageTimingEnabled,
+} from './metrics.js';
 
 export const STORAGE_DRIVERS = ['auto', 'postgres', 'kv', 'sqlite'];
 
@@ -219,12 +224,18 @@ export async function createStorageHandle(inputEnv = {}, options = {}) {
  * 基于长连接句柄创建请求级 KV/Blob 上下文。
  * KV 的请求缓存不能跨请求，因此不要缓存本函数返回的 kv 实例。
  */
-export async function createRequestStorage(handle) {
+export async function createRequestStorage(handle, options = {}) {
   if (!handle?.binding) {
     throw new Error('存储句柄缺少底层 KV binding');
   }
 
-  const kv = new KV(handle.binding);
+  const env = options.env || handle.env || {};
+  const metrics = new StorageMetrics({
+    enabled: options.timingEnabled ?? storageTimingEnabled(env),
+  });
+  const binding = createTimedBinding(handle.binding, metrics);
+  const kv = new KV(binding);
+  kv.metrics = metrics;
   let blob;
 
   if (handle.driver === 'sqlite') {
@@ -240,7 +251,7 @@ export async function createRequestStorage(handle) {
     });
   }
 
-  return { driver: handle.driver, kv, blob };
+  return { driver: handle.driver, kv, blob, metrics };
 }
 
 /** Edge 每请求便捷入口：创建句柄 + 请求上下文。 */
@@ -249,7 +260,8 @@ export async function createStorage(env = {}, options = {}) {
     runtime: 'edge',
     ...options,
   });
-  const context = await createRequestStorage(handle);
+  handle.env = env;
+  const context = await createRequestStorage(handle, { ...options, env });
   return {
     ...context,
     handle,

@@ -15,6 +15,11 @@ import {
   resolveStorageDriver,
   createStorageHandle,
 } from '../src/storage/factory.js';
+import {
+  StorageMetrics,
+  createTimedBinding,
+  storageTimingEnabled,
+} from '../src/storage/metrics.js';
 import { BlobStorage } from '../src/storage/blob.js';
 import { Database } from '../src/db.js';
 
@@ -1930,6 +1935,70 @@ await test('存储工厂：显式驱动、自动识别和失败回退规则明�
     },
   );
   await assert.rejects(nodeNoSilentKv, /pg unavailable/);
+});
+
+await test('存储指标：代理统计批量条数、耗时和错误，且不改变返回值', async () => {
+  assert.equal(storageTimingEnabled({ STORAGE_TIMING: '1' }), true);
+  assert.equal(storageTimingEnabled({ STORAGE_TIMING: '0', LOG_LEVEL: 'debug' }), false);
+  assert.equal(storageTimingEnabled({ LOG_LEVEL: 'debug' }), true);
+  assert.equal(storageTimingEnabled({}), false);
+
+  const metrics = new StorageMetrics({ enabled: true });
+  const binding = {
+    async getBatch(keys) {
+      return new Map(keys.map((key) => [key, { key }]));
+    },
+    async findPostDataBySlug() {
+      return { cid: 1 };
+    },
+    async list() {
+      return { keys: [{ key: 'a' }, { key: 'b' }] };
+    },
+    async failing() {
+      throw new Error('not tracked');
+    },
+    async delete() {
+      throw new Error('delete failed');
+    },
+  };
+  const timed = createTimedBinding(binding, metrics);
+
+  assert.equal((await timed.getBatch(['a', 'b'])).size, 2);
+  assert.deepEqual(await timed.findPostDataBySlug('hello', 'post'), { cid: 1 });
+  assert.equal((await timed.list({ prefix: 'post:' })).keys.length, 2);
+  await assert.rejects(timed.delete('post:1'), /delete failed/);
+
+  const summary = metrics.summary();
+  assert.equal(summary.calls, 4);
+  assert.equal(summary.errors, 1);
+  assert.equal(summary.items, 6);
+  assert.equal(summary.ops.getBatch.count, 1);
+  assert.equal(summary.ops.getBatch.items, 2);
+  assert.equal(summary.ops.list.items, 2);
+  assert.equal(summary.ops.findPostDataBySlug.count, 1);
+  assert.equal(summary.ops.delete.errors, 1);
+
+  const disabled = new StorageMetrics({ enabled: false });
+  assert.equal(disabled.summary(), null);
+  assert.equal(createTimedBinding(binding, disabled), binding);
+});
+
+await test('KV increment 优先转发原子驱动，缺失时读改写降级', async () => {
+  const atomicCalls = [];
+  const atomicKV = new KV({
+    async increment(key, delta) {
+      atomicCalls.push([key, delta]);
+      return 42;
+    },
+  });
+  assert.equal(await atomicKV.increment('seq:cid', 2), 42);
+  assert.deepEqual(atomicCalls, [['seq:cid', 2]]);
+
+  const fallbackBinding = new MockKV();
+  fallbackBinding.map.set('seq:cid', '6');
+  const fallbackKV = new KV(fallbackBinding);
+  assert.equal(await fallbackKV.increment('seq:cid'), 7);
+  assert.equal(await fallbackKV.get('seq:cid'), '7');
 });
 
 await test('异常日期不会生成 Invalid Date 的 ISO 字符串', async () => {

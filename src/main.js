@@ -33,6 +33,7 @@ export default async function onRequest(context) {
   const requestId = createRequestId();
   const logger = createRequestLogger(env, waitUntil);
   const meta = requestMeta(request);
+  let requestDb = null;
 
   try {
     // 所有响应统一补安全头，并记录一行结构化日志（EdgeOne 函数日志可检索）
@@ -44,6 +45,9 @@ export default async function onRequest(context) {
         path: safePath(path),
         status: out.status,
         ms: Date.now() - started,
+        ...(requestDb?.metrics?.enabled
+          ? { storage: requestDb.metrics.summary() }
+          : {}),
         ...meta,
       });
       return out;
@@ -66,6 +70,7 @@ export default async function onRequest(context) {
     }
 
     const db = env?.__database || (await createDatabase(env));
+    requestDb = db;
 
     // ---- 安装向导（未安装时强制进入）----
     const installed = await db.isInstalled();
@@ -196,6 +201,9 @@ export default async function onRequest(context) {
       ms: Date.now() - started,
       message: String(e?.message || e).slice(0, 300),
       stack: String(e?.stack || '').slice(0, 800),
+      ...(requestDb?.metrics?.enabled
+        ? { storage: requestDb.metrics.summary() }
+        : {}),
       ...meta,
     });
     return applySecurityHeaders(errorPage(e));
