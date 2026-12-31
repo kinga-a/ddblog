@@ -82,7 +82,10 @@ export class Database {
     try {
       const ver = (await this.kv.getJSON('snap:ver')) || 1;
       await this.kv.putJSON('snap:ver', ver + 1);
-      // 顺手清掉上一代的快照页，免得每次变更都留下一批孤儿 key 在 KV 里累积；
+      // PG 模式下快照存边缘缓存，public.kv 里没有 snap:* 页面，按版本号换代即可，
+      // 不再 list/delete（每次都是 Data API 往返）。
+      if (this.storageMode === 'postgres') return;
+      // KV/SQLite 模式：顺手清掉上一代的快照页，免得每次变更都留下一批孤儿 key 在 KV 里累积；
       // 正在读旧代的请求最多是未命中重渲染，无正确性影响。
       const stale = await this.kv.listKeys(`snap:${ver}:`);
       if (stale.length) await this.kv.deleteBatch(stale);

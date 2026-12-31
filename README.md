@@ -158,6 +158,8 @@ docker compose up -d --build
 
 当前 `public.kv` 仍是权威文档存储，统一存储工厂负责选择 PostgreSQL、Edge KV 或 SQLite 驱动，PG/SQLite/KV 均对齐同一套 `get/put/delete/list/increment` 文档契约，业务层和备份恢复无需分叉。`posts` 是第一阶段关系投影表：文章/页面按 slug 查询会优先使用 `(slug, type)` 投影索引并预热请求缓存，投影缺失或查询异常时自动回退 `idx:posts` 与 KV 文档；设置 `PG_POSTS_READ=0` 可关闭投影读路径。文章列表筛选、统计以及评论、分类标签、用户等实体仍按增量顺序继续拆分。Edge `auto` 模式下若 PG 初始化失败且存在 `BLOG_KV`，默认回退 KV；设置 `STORAGE_FALLBACK=0` 可关闭该兜底。
 
+匿名访客的前台 HTML 有一层 60 秒快照缓存，任何内容/评论/分类/设置变更都会让快照整表换代，登录用户与带文章密码 cookie 的请求始终绕过。PostgreSQL 模式下快照写入 EdgeOne 边缘函数独立缓存（命名空间 `ddblog-snap`），命中后不再访问 PG；Edge KV 与 SQLite 模式沿用各自的 KV 快照。
+
 ### 5. 安装
 
 1. 访问域名 → `/install`

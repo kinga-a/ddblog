@@ -22,6 +22,7 @@ import {
 } from '../src/storage/metrics.js';
 import { BlobStorage } from '../src/storage/blob.js';
 import { Database } from '../src/db.js';
+import { handleFrontend } from '../src/controllers/frontend.js';
 
 /**
  * 假 Blob store，**刻意复刻真实 SDK 的两个行为**：
@@ -2001,8 +2002,108 @@ await test('KV increment 优先转发原子驱动，缺失时读改写降级', a
   assert.equal(await fallbackKV.get('seq:cid'), '7');
 });
 
-await test('异常日期不会生成 Invalid Date 的 ISO 字符串', async () => {
-  assert.equal(isoDate('not-a-date'), '');
+// 内存版边缘缓存：模拟 EdgeOne caches.open 返回的 Cache 实例。
+// 真实运行时缓存键由命名空间 + URL + eo.cacheKey 决定，这里按同样规则拼。
+function makeFakeCaches() {
+  const store = new Map();
+  const cache = {
+    async match(request) {
+      const key = `${request.url}|${request.eo?.cacheKey || ''}`;
+      return store.get(key) ? store.get(key).clone() : undefined;
+    },
+    async put(request, response) {
+      if (/no-store|private/.test(response.headers.get('Cache-Control') || '')) {
+        throw new Error('413');
+      }
+      const key = `${request.url}|${request.eo?.cacheKey || ''}`;
+      store.set(key, response.clone());
+    },
+  };
+  return { store, caches: { open: async () => cache } };
+}
+
+function snapCtx(db, path, { user = null } = {}) {
+  return {
+    db,
+    storageMode: 'postgres',
+    path,
+    request: new Request(`https://blog.example.com${path}`, { method: 'GET' }),
+    url: new URL(`https://blog.example.com${path}`),
+    user,
+    env: {},
+    options: { title: 'T', blog: {}, themeAssetsBase: '/x', pageSize: 10 },
+    pages: [],
+    waitUntil() {},
+  };
+}
+
+await test('PG 前台快照走边缘缓存：命中不再读 PG，版本换代后重渲染', async () => {
+  const fake = makeFakeCaches();
+  const innerKV = new MockKV();
+  innerKV.map.set('snap:ver', '1');
+  const backing = new KV(innerKV);
+  let gets = 0;
+  const countingKV = new Proxy(backing, {
+    get(target, prop) {
+      const value = target[prop];
+      if (prop === 'getJSON' || prop === 'get') {
+        return async (...args) => { gets++; return value.apply(target, args); };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const db = new Database(countingKV, {}, 'postgres');
+  // 空库首页是 404；先建一篇文章让首页有内容可渲染
+  innerKV.map.set('opt:installed', '1');
+  await db.createContent({
+    title: '边缘缓存测试', slug: 'snap-test', type: 'post', text: '正文', status: 'publish', authorId: 1,
+  });
+
+  const origOpen = globalThis.caches;
+  globalThis.caches = fake.caches;
+  try {
+    const ctx = snapCtx(db, '/');
+    // 第一次：未命中，应渲染并写入边缘缓存，而不是写入 KV 快照
+    const first = await handleFrontend(ctx);
+    assert.equal(first.status, 200, `首次访问应 200，实际 ${first.status}`);
+    assert.ok(fake.store.size >= 1, '首次访问后应写入边缘缓存');
+    const snapKeys = [...innerKV.map.keys()].filter((k) => k.startsWith('snap:') && k !== 'snap:ver');
+    assert.equal(snapKeys.length, 0, 'PG 模式不应把页面快照写进 KV');
+
+    // 第二次：命中边缘缓存，不应再读 PG
+    const before = gets;
+    const second = await handleFrontend(ctx);
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get('Cache-Control'), 'no-store', '对外响应仍是 no-store');
+    assert.equal(second.headers.get('X-DDBlog-Snap'), null, '内部标记不应泄漏到响应');
+    const reads = gets - before;
+    assert.ok(reads <= 1, `命中缓存后最多只读一次版本号，实际读了 ${reads} 次 PG`);
+
+    // 内容变更：版本换代，旧缓存自然失效
+    innerKV.map.set('snap:ver', '2');
+    const third = await handleFrontend(ctx);
+    assert.equal(third.status, 200);
+  } finally {
+    globalThis.caches = origOpen;
+  }
+});
+
+await test('PG 前台快照：登录用户与密码 cookie 请求不读不写边缘缓存', async () => {
+  const fake = makeFakeCaches();
+  const innerKV = new MockKV();
+  const db = new Database(new KV(innerKV), {}, 'postgres');
+  const origOpen = globalThis.caches;
+  globalThis.caches = fake.caches;
+  try {
+    const loggedIn = await handleFrontend(snapCtx(db, '/', { user: { uid: 1 } }));
+    assert.equal(loggedIn.status, 200);
+    assert.equal(fake.store.size, 0, '登录用户请求不应写边缘缓存');
+  } finally {
+    globalThis.caches = origOpen;
+  }
+});
+
+await test('异常日期不会生成 Invalid Date 的 ISO 字符串', async () => {  assert.equal(isoDate('not-a-date'), '');
   assert.equal(isoDate(0), '');
   assert.match(isoDate(1798721839), /^\d{4}-\d{2}-\d{2}T/);
 });

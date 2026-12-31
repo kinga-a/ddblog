@@ -44,16 +44,27 @@ const DRAW_COMMENT_RE = /^\{!\{data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z
 const MAIL_RE = /^\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*$/;
 
 /* ==================== 公开页快照缓存 ====================
- * 匿名访客的页面 HTML 渲染结果存 KV 复用 60 秒，省掉重复的整页渲染与
- * 十几次 KV 读取。响应头保持 html() 的 no-store 不变（浏览器/边缘仍不缓存，
- * 复用只发生在函数内）。正确性护栏：
+ * 匿名访客的页面 HTML 渲染结果缓存 60 秒复用，省掉重复的整页渲染与
+ * 十几次存储读取。对外响应头保持 html() 的 no-store 不变（浏览器不缓存，
+ * 复用只发生在函数内/边缘节点内）。正确性护栏：
  * - 登录用户（ctx.user）与带会话/文章密码 cookie 的请求一律绕开——管理员
  *   预览的隐藏文章、已解锁的密码文章既不能读也不能写快照；
  * - 一切内容/评论/分类/设置变更都会在 db 层自增 snap:ver 使快照整表换代
  *   （见 Database.#bumpSnap），只有浏览数这类容忍迟到的数字靠 60 秒 TTL 收敛。
+ *
+ * 两种落地方式：
+ * - Edge + PostgreSQL：快照写入边缘函数独立缓存（caches），命中后不再访问 PG。
+ *   PG 的每次 get 都是一次 Data API 往返，若把快照也存进 public.kv，
+ *   命中一次也要 2 次串行查询，缓存形同虚设。
+ * - Edge KV / Node SQLite：沿用 KV 快照。KV 自身是内存级读，SQLite 是本地文件，
+ *   都不需要再绕一层。
  */
 const SNAP_TTL_MS = 60_000;
 const SNAP_MAX_BODY = 400_000; // KV 单值大小保险丝，过大页面不存
+const SNAP_NS = 'ddblog-snap'; // 边缘函数独立缓存命名空间（非 default 才可写）
+const SNAP_VER_TTL_MS = 5_000; // 版本号进程内缓存，避免每次请求都查 PG
+
+let snapVerCache = { ver: 0, at: 0 };
 
 function snapEligible(ctx) {
   if (ctx.request.method !== 'GET' || ctx.user) return false;
@@ -68,23 +79,98 @@ function snapEligible(ctx) {
   return true;
 }
 
+/** 快照版本：PG 下进程内缓存 5 秒，其余后端每次直读（KV 本身就是快路径） */
+async function loadSnapVer(db) {
+  if (db.storageMode !== 'postgres') return (await db.kv.getJSON('snap:ver')) || 1;
+  const now = Date.now();
+  if (snapVerCache.at && now - snapVerCache.at < SNAP_VER_TTL_MS) return snapVerCache.ver;
+  const ver = (await db.kv.getJSON('snap:ver')) || 1;
+  snapVerCache = { ver, at: now };
+  return ver;
+}
+
+/** 边缘缓存实例：仅在 Edge + PG 且运行时注入 caches 时可用 */
+async function openSnapCache(ctx) {
+  if (ctx.db.storageMode !== 'postgres') return null;
+  const cachesApi = globalThis.caches;
+  if (!cachesApi || typeof cachesApi.open !== 'function') return null;
+  try {
+    return await cachesApi.open(SNAP_NS);
+  } catch {
+    return null;
+  }
+}
+
+function snapCacheRequest(ctx, ver) {
+  const { url } = ctx;
+  // 缓存键由命名空间 + URL + eo.cacheKey 组成；主机名固定为占位值，
+  // 预览域名与正式域名共享同一份快照。
+  return new Request(`https://ddblog.snap${url.pathname}${url.search}`, {
+    method: 'GET',
+    // EdgeOne 边缘函数独立缓存：eo.cacheKey 使读写删走同一缓存空间
+    eo: { cacheKey: `v${ver}` },
+  });
+}
+
+async function readSnapCache(cache, request) {
+  try {
+    return (await cache.match(request)) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSnapCache(cache, request, response) {
+  try {
+    // 缓存副本只改 Cache-Control（cache.put 遇 no-store 会抛 413），
+    // 对外响应仍由 html() 保持 no-store。
+    const headers = new Headers(response.headers);
+    headers.set('Cache-Control', `public, max-age=${Math.round(SNAP_TTL_MS / 1000)}`);
+    headers.set('X-DDBlog-Snap', '1');
+    const body = await response.clone().text();
+    if (body.length > SNAP_MAX_BODY) return;
+    await cache.put(request, new Response(body, { status: 200, headers }));
+  } catch { /* 写缓存失败不影响本次响应 */ }
+}
+
 export async function handleFrontend(ctx) {
   if (!snapEligible(ctx)) return handleFrontendInner(ctx);
   const { db, url } = ctx;
-  const ver = (await db.kv.getJSON('snap:ver')) || 1;
-  const key = `snap:${CONFIG.VERSION}:${ver}:${url.pathname}${url.search}`;
-  const hit = await db.kv.getJSON(key).catch(() => null);
-  if (hit && typeof hit.t === 'number' && Date.now() - hit.t < SNAP_TTL_MS && typeof hit.body === 'string') {
-    return html(hit.body);
+  const ver = await loadSnapVer(db);
+  const cache = await openSnapCache(ctx);
+  const request = snapCacheRequest(ctx, ver);
+
+  // 命中边缘缓存：直接返回，不再访问 PG
+  const hit = await readSnapCache(cache, request);
+  if (hit) {
+    const headers = new Headers(hit.headers);
+    headers.delete('X-DDBlog-Snap');
+    headers.set('Cache-Control', 'no-store');
+    return new Response(hit.body, { status: 200, headers });
   }
+
+  // KV / SQLite 走原有 KV 快照
+  let kvSnapKey = null;
+  if (!cache) {
+    kvSnapKey = `snap:${CONFIG.VERSION}:${ver}:${url.pathname}${url.search}`;
+    const kvHit = await db.kv.getJSON(kvSnapKey).catch(() => null);
+    if (kvHit && typeof kvHit.t === 'number' && Date.now() - kvHit.t < SNAP_TTL_MS && typeof kvHit.body === 'string') {
+      return html(kvHit.body);
+    }
+  }
+
   const res = await handleFrontendInner(ctx);
   if (res.status === 200 && (res.headers.get('Content-Type') || '').includes('text/html')) {
-    try {
-      const body = await res.clone().text();
-      if (body.length <= SNAP_MAX_BODY) {
-        await db.kv.putJSON(key, { t: Date.now(), body });
-      }
-    } catch { /* 存快照失败不影响本次响应 */ }
+    if (cache) {
+      await writeSnapCache(cache, request, res);
+    } else if (kvSnapKey) {
+      try {
+        const body = await res.clone().text();
+        if (body.length <= SNAP_MAX_BODY) {
+          await db.kv.putJSON(kvSnapKey, { t: Date.now(), body });
+        }
+      } catch { /* 存快照失败不影响本次响应 */ }
+    }
   }
   return res;
 }
