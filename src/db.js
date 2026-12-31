@@ -17,8 +17,7 @@
  *   seq:cid/mid/coid/uid       自增序列
  *   sess:<token>               登录会话
  */
-import { KV } from './storage/kv.js';
-import { BlobStorage } from './storage/blob.js';
+import { createStorage } from './storage/factory.js';
 import { createIndexStore } from './db/index-store.js';
 
 /**
@@ -1121,23 +1120,6 @@ export class Database {
 
 /** 工厂：从 EdgeOne 请求上下文创建 Database */
 export async function createDatabase(env) {
-  const { KV, getKV } = await import('./storage/kv.js');
-  const { createPostgresBinding } = await import('./storage/postgres.js');
-
-  const pgBinding = await createPostgresBinding(env).catch((error) => {
-    console.error('[storage] PostgreSQL 初始化失败，回退 KV：', error?.message || error);
-    return null;
-  });
-
-  const storageMode = pgBinding ? 'postgres' : 'kv';
-  const kv = pgBinding ? new KV(pgBinding) : getKV(env);
-  const blob = new BlobStorage(kv);
-  // 附件存储初始化失败不能拖垮整个站点：降级为 KV 通道即可。
-  // 未绑定 Blob 时 getStore 会抛 MISSING_ENVIRONMENT，这里兜住。
-  try {
-    await blob.init();
-  } catch (e) {
-    blob.mode = 'kv';
-  }
-  return new Database(kv, blob, storageMode);
+  const { kv, blob, driver } = await createStorage(env, { runtime: 'edge' });
+  return new Database(kv, blob, driver);
 }

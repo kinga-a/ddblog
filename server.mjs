@@ -41,46 +41,23 @@ process.env.MAX_UPLOAD_BYTES ||= String(
 );
 const USR_ROOT = resolve(ROOT, 'usr');
 
-const pgEnabled =
-  process.env.STORAGE_DRIVER === 'postgres' ||
-  (!!process.env.MY_PG_URL && !!process.env.MY_PG_SECRET_KEY);
-
-let sqlite = null;
-if (!pgEnabled) {
-  try {
-    sqlite = await import('./src/storage/sqlite.js');
-  } catch (e) {
-    if (e?.code === 'ERR_UNKNOWN_BUILTIN_MODULE' || /node:sqlite/.test(String(e?.message || ''))) {
-      console.error(
-        '✗ 当前 Node 不支持 node:sqlite。\n' +
-          '  需要 Node.js >= 22.5，并以 `node --experimental-sqlite server.mjs` 启动；\n' +
-          '  直接运行 `npm start` 已内置该参数。\n' +
-          '  如使用 PostgreSQL Data API，请配置 MY_PG_URL / MY_PG_SECRET_KEY。'
-      );
-      process.exit(1);
-    }
-    throw e;
-  }
-}
-
 let onRequest;
 let Database;
-let KV;
-let BlobStorage;
-let createPostgresBinding;
+let createStorageHandle;
+let createRequestStorage;
+let isStorageInstalled;
+let createNodeSqliteHandle;
 try {
   [
     { default: onRequest },
     { Database },
-    { KV },
-    { BlobStorage },
-    { createPostgresBinding },
+    { createStorageHandle, createRequestStorage, isStorageInstalled },
+    { createNodeSqliteHandle },
   ] = await Promise.all([
     import('./src/main.js'),
     import('./src/db.js'),
-    import('./src/storage/kv.js'),
-    import('./src/storage/blob.js'),
-    import('./src/storage/postgres.js'),
+    import('./src/storage/factory.js'),
+    import('./src/storage/node-sqlite.js'),
   ]);
 } catch (e) {
   if (/Cannot find package|ERR_MODULE_NOT_FOUND/.test(String(e?.message || ''))) {
@@ -90,51 +67,35 @@ try {
   throw e;
 }
 
-let store;
-let createDatabase;
+let storage;
+try {
+  storage = await createStorageHandle(process.env, {
+    runtime: 'node',
+    sqlitePath: DB_PATH,
+    createSqliteHandle: (_env, { sqlitePath }) =>
+      createNodeSqliteHandle({ path: sqlitePath }),
+  });
+} catch (e) {
+  console.error(`✗ 存储初始化失败：${e?.message || e}`);
+  process.exit(1);
+}
+
+const store = {
+  close: () => storage.close?.(),
+};
 let startupState = '未安装，首次访问将进入 /install';
 
-if (pgEnabled) {
-  const pgBinding = await createPostgresBinding(process.env);
-  if (!pgBinding) {
-    console.error('✗ 已启用 PostgreSQL 模式，但未找到完整的 MY_PG_URL / MY_PG_SECRET_KEY。');
-    process.exit(1);
-  }
-  store = { close() {} };
+/** 每个请求都新建 Database：KV 包装里的读缓存是请求级的，不能跨请求复用 */
+const createDatabase = async () => {
+  const { kv, blob, driver } = await createRequestStorage(storage);
+  return new Database(kv, blob, driver);
+};
 
-  /** 每个请求都新建 Database：KV 包装里的读缓存是请求级的，不能跨请求复用 */
-  createDatabase = async () => {
-    const kv = new KV(pgBinding);
-    const blob = new BlobStorage(kv);
-    try {
-      await blob.init();
-    } catch {
-      blob.mode = 'kv';
-    }
-    return new Database(kv, blob, 'postgres');
-  };
-
-  try {
-    const installed = await pgBinding.get('opt:installed');
-    startupState = installed ? '已安装' : startupState;
-  } catch (e) {
-    startupState = `数据库连接失败：${e?.message || e}`;
-  }
-} else {
-  store = sqlite.openSqliteStore({ path: DB_PATH });
-
-  /** 每个请求都新建 Database：KV 包装里的读缓存是请求级的，不能跨请求复用 */
-  createDatabase = () => {
-    const kv = new KV(store.binding);
-    return new Database(kv, new sqlite.SqliteBlobStorage(store, kv), 'sqlite');
-  };
-
-  try {
-    const installed = await store.binding.get('opt:installed');
-    startupState = installed ? '已安装' : startupState;
-  } catch {
-    startupState = '状态未知';
-  }
+try {
+  const installed = await isStorageInstalled(storage);
+  startupState = installed ? '已安装' : startupState;
+} catch (e) {
+  startupState = `数据库连接失败：${e?.message || e}`;
 }
 
 const MIME = {
@@ -322,10 +283,15 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  if (pgEnabled) {
+  if (storage.driver === 'postgres') {
     console.log('存储后端 PostgreSQL Data API');
-  } else {
+  } else if (storage.driver === 'sqlite') {
     console.log(`SQLite   ${DB_PATH}`);
+  } else {
+    console.log('存储后端 EdgeOne KV 兼容绑定');
+  }
+  if (storage.fallbackReason) {
+    console.log('注意：PostgreSQL 初始化失败，当前已回退到 KV。');
   }
   console.log(`本地服务 http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}  (${startupState})`);
 });

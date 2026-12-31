@@ -174,8 +174,8 @@ export class KV {
   }
 }
 
-/** 从请求上下文中解析 KV 绑定 */
-export function getKV(env) {
+/** 从请求上下文或全局对象解析原始 EdgeOne KV 绑定 */
+export function getKvBinding(env) {
   const name = CONFIG.KV_BINDING;
   let binding = null;
   if (env) {
@@ -189,5 +189,10 @@ export function getKV(env) {
       `[5iblog] 未找到 KV 绑定 "${name}"。请在 EdgeOne 控制台创建 KV 命名空间并以变量名 "${name}" 绑定到本项目。`
     );
   }
-  return new KV(binding);
+  return binding;
+}
+
+/** 从请求上下文中解析 KV 绑定并包装为文档存储 */
+export function getKV(env) {
+  return new KV(getKvBinding(env));
 }

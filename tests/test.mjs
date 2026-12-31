@@ -10,6 +10,11 @@ import { readFile, readdir } from 'node:fs/promises';
 import { isoDate, pageNav, thumbnail } from '../src/render/html.js';
 import { KV } from '../src/storage/kv.js';
 import { PgKvBinding } from '../src/storage/postgres.js';
+import {
+  normalizeDriver,
+  resolveStorageDriver,
+  createStorageHandle,
+} from '../src/storage/factory.js';
 import { BlobStorage } from '../src/storage/blob.js';
 import { Database } from '../src/db.js';
 
@@ -1684,6 +1689,144 @@ await test('PostgreSQL posts 关系投影迁移可重复执行并由 EdgeOne 自
     await readFile(new URL('../edgeone.json', import.meta.url), 'utf8'),
   );
   assert.equal(edgeone.integrations?.postgres?.migrations, 'db/migrations');
+});
+
+await test('存储工厂：显式驱动、自动识别和失败回退规则明确', async () => {
+  assert.equal(normalizeDriver('PG'), 'postgres');
+  assert.equal(normalizeDriver('postgresql'), 'postgres');
+  assert.throws(() => normalizeDriver('mysql'), /不支持的 STORAGE_DRIVER/);
+
+  const edgeAuto = (extra = {}) => resolveStorageDriver({
+    runtime: 'edge',
+    env: { STORAGE_DRIVER: 'auto', ...extra },
+    pgAvailable: false,
+    kvAvailable: true,
+  });
+
+  assert.equal(edgeAuto(), 'kv');
+  assert.equal(
+    resolveStorageDriver({
+      runtime: 'edge',
+      env: { STORAGE_DRIVER: 'auto' },
+      pgAvailable: true,
+      kvAvailable: true,
+    }),
+    'postgres',
+  );
+  assert.equal(
+    resolveStorageDriver({
+      runtime: 'node',
+      env: { STORAGE_DRIVER: 'auto' },
+      pgAvailable: false,
+      kvAvailable: false,
+    }),
+    'sqlite',
+  );
+  assert.equal(
+    resolveStorageDriver({
+      runtime: 'node',
+      env: { STORAGE_DRIVER: 'auto' },
+      pgAvailable: true,
+      kvAvailable: false,
+    }),
+    'postgres',
+  );
+
+  assert.throws(() => resolveStorageDriver({
+    runtime: 'edge',
+    env: { STORAGE_DRIVER: 'postgres' },
+    pgAvailable: false,
+    kvAvailable: true,
+  }), /MY_PG_URL/);
+
+  assert.throws(() => resolveStorageDriver({
+    runtime: 'edge',
+    env: { STORAGE_DRIVER: 'kv' },
+    pgAvailable: false,
+    kvAvailable: false,
+  }), /BLOG_KV/);
+
+  assert.throws(() => resolveStorageDriver({
+    runtime: 'edge',
+    env: { STORAGE_DRIVER: 'sqlite' },
+    pgAvailable: false,
+    kvAvailable: false,
+  }), /Node\/本地/);
+
+  const fakeKv = { name: 'fake-kv' };
+  const noopLogger = { error() {} };
+
+  let sqlitePathSeen = '';
+  const sqliteHandle = await createStorageHandle(
+    { STORAGE_DRIVER: 'sqlite', DB_PATH: '/tmp/test.sqlite' },
+    {
+      runtime: 'node',
+      createSqliteHandle: async (_env, { sqlitePath }) => {
+        sqlitePathSeen = sqlitePath;
+        return { driver: 'sqlite', binding: { name: 'sqlite' } };
+      },
+    },
+  );
+  assert.equal(sqliteHandle.driver, 'sqlite');
+  assert.equal(sqlitePathSeen, '/tmp/test.sqlite');
+
+  const explicitFailure = createStorageHandle(
+    { STORAGE_DRIVER: 'postgres' },
+    {
+      runtime: 'edge',
+      pgAvailable: true,
+      logger: noopLogger,
+      deps: {
+        createPg: async () => { throw new Error('bad pg'); },
+        getKvBinding: () => fakeKv,
+      },
+    },
+  );
+  await assert.rejects(explicitFailure, /bad pg/);
+
+  const fallback = await createStorageHandle(
+    { STORAGE_DRIVER: 'auto' },
+    {
+      runtime: 'edge',
+      pgAvailable: true,
+      logger: noopLogger,
+      deps: {
+        createPg: async () => { throw new Error('pg unavailable'); },
+        getKvBinding: () => fakeKv,
+      },
+    },
+  );
+  assert.equal(fallback.driver, 'kv');
+  assert.equal(fallback.binding, fakeKv);
+  assert.match(String(fallback.fallbackReason?.message), /pg unavailable/);
+
+  const fallbackDisabled = createStorageHandle(
+    { STORAGE_DRIVER: 'auto', STORAGE_FALLBACK: '0' },
+    {
+      runtime: 'edge',
+      pgAvailable: true,
+      logger: noopLogger,
+      deps: {
+        createPg: async () => { throw new Error('pg unavailable'); },
+        getKvBinding: () => fakeKv,
+      },
+    },
+  );
+  await assert.rejects(fallbackDisabled, /pg unavailable/);
+
+  const nodeNoSilentKv = createStorageHandle(
+    { STORAGE_DRIVER: 'auto' },
+    {
+      runtime: 'node',
+      pgAvailable: true,
+      logger: noopLogger,
+      deps: {
+        createPg: async () => { throw new Error('pg unavailable'); },
+        getKvBinding: () => fakeKv,
+      },
+    },
+  );
+  await assert.rejects(nodeNoSilentKv, /pg unavailable/);
 });
 
 await test('异常日期不会生成 Invalid Date 的 ISO 字符串', async () => {

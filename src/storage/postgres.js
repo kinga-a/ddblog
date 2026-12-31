@@ -218,18 +218,27 @@ export class PgKvBinding {
 }
 
 /**
- * 从 EdgeOne 注入的环境变量创建 PG KV。
- * 默认绑定前缀为 MY_PG，可通过 PG_BINDING_ALIAS 改成 DB / PG 等。
+ * 解析 PostgreSQL 绑定变量。EdgeOne 默认注入 MY_PG_*，也可通过
+ * PG_BINDING_ALIAS=DB / PG 等前缀接入其他绑定名。
  */
-export async function createPostgresBinding(env = {}) {
+export function resolvePostgresConfig(env = {}) {
   const nodeEnv = globalThis.process?.env || {};
   const alias = String(env.PG_BINDING_ALIAS || nodeEnv.PG_BINDING_ALIAS || DEFAULT_ALIAS)
     .replace(/[^A-Z0-9_]/gi, '_')
     .toUpperCase();
   const url = env[`${alias}_URL`] || nodeEnv[`${alias}_URL`];
   const secretKey = env[`${alias}_SECRET_KEY`] || nodeEnv[`${alias}_SECRET_KEY`];
-
   if (!url || !secretKey) return null;
+  return { alias, url, secretKey };
+}
+
+/**
+ * 从 EdgeOne 注入的环境变量创建 PG KV。
+ * 默认绑定前缀为 MY_PG，可通过 PG_BINDING_ALIAS 改成 DB / PG 等。
+ */
+export async function createPostgresBinding(env = {}) {
+  const config = resolvePostgresConfig(env);
+  if (!config) return null;
 
   const sdk = await import('@edgeone/makers-pg');
   const createClient = sdk.createClient || sdk.default?.createClient;
@@ -237,5 +246,5 @@ export async function createPostgresBinding(env = {}) {
     throw new Error('@edgeone/makers-pg 未正确导出 createClient');
   }
 
-  return new PgKvBinding(createClient(url, secretKey));
+  return new PgKvBinding(createClient(config.url, config.secretKey));
 }

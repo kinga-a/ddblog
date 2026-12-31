@@ -96,7 +96,8 @@ docker compose up -d --build
 | `PORT` | `5173` | 监听端口 |
 | `HOST` | `0.0.0.0` | 监听地址 |
 | `DB_PATH` | `data/blog.sqlite` | SQLite 路径（相对项目根或绝对路径） |
-| `STORAGE_DRIVER` | 自动 | 设为 `postgres` 且提供 PG 环境变量时，本地服务使用 PostgreSQL Data API |
+| `STORAGE_DRIVER` | `auto` | 可选 `auto`、`postgres`、`kv`、`sqlite`。本地 `auto` 检测到完整 PG 配置时用 PostgreSQL，否则用 SQLite；显式指定驱动时缺配置会直接报错 |
+| `STORAGE_FALLBACK` | 自动 | Edge `auto` 模式下 PG 初始化失败默认回退 KV；设为 `0` 关闭回退。其他模式设为 `1` 可显式允许回退 |
 | `MY_PG_URL` / `MY_PG_SECRET_KEY` | 空 | EdgeOne Makers PostgreSQL Data API 地址与服务端密钥；也支持 `PG_BINDING_ALIAS` 指定其他前缀 |
 | `MAX_BODY_BYTES` | `26214400`（25 MB） | 单请求体上限 |
 | `MAX_UPLOAD_BYTES` | 本地 20 MB / 平台 950 KB | 单附件上限 |
@@ -134,7 +135,7 @@ docker compose up -d --build
 - **运行时变量名必须是 `BLOG_KV`**（见 `src/config.js`）
 - 重新部署使绑定生效
 
-未配置 PostgreSQL 且未绑定 KV 时，页面会返回 500 并提示。
+`STORAGE_DRIVER=auto` 时，Edge 会优先使用完整的 PostgreSQL 配置，否则使用 `BLOG_KV`；显式设置 `STORAGE_DRIVER=kv` 后不会尝试 PostgreSQL。未配置 PostgreSQL 且未绑定 KV 时，页面会返回 500 并提示。
 
 ### 3. Blob（可选，附件上传）
 
@@ -150,10 +151,10 @@ docker compose up -d --build
 1. 绑定 PostgreSQL 后，确保云函数可读取 `MY_PG_URL` 与 `MY_PG_SECRET_KEY`（密钥只能在服务端使用）。
 2. 生产部署会通过 `edgeone.json` 的 `integrations.postgres.migrations` 自动按序执行 `db/migrations/` 下的幂等 SQL；预览部署会跳过迁移，也可在 SQL 控制台手动执行同一目录中的脚本。
 3. `0001_kv.sql` 创建 `kv`、`blobs` 表和 `kv_increment()` 原子自增函数；`0002_posts_relation.sql` 创建文章关系投影表 `posts`，由 `kv` 触发器同步并回填历史文章。
-4. 重新部署；检测到完整 PG 配置后，数据层会使用 PostgreSQL，后台「存储后端」显示为 `PostgreSQL`。
+4. 重新部署；`STORAGE_DRIVER=auto` 且检测到完整 PG 配置时会使用 PostgreSQL，后台「存储后端」显示为 `PostgreSQL`。也可显式设置 `STORAGE_DRIVER=postgres`，此时缺少配置或初始化失败会直接报错，不会静默切到 KV。
 5. 从旧 KV/SQLite 迁移时，可先在旧后台导出备份，再在新 PG 实例的后台导入；备份格式仍保持 `5iblog-backup` 不变。
 
-当前 `public.kv` 仍是权威文档存储，PG 层对齐 KV 的 `get/put/delete/list/increment` 契约，业务层和备份恢复无需分叉；`posts` 是第一阶段关系投影表，供后续文章列表、筛选和统计查询逐步切读。后续再按评论、分类标签、用户和统计增量拆分。未执行建表脚本或 PG 初始化失败时，Edge 运行时会回退到 `BLOG_KV`。
+当前 `public.kv` 仍是权威文档存储，统一存储工厂负责选择 PostgreSQL、Edge KV 或 SQLite 驱动，PG/SQLite/KV 均对齐同一套 `get/put/delete/list/increment` 文档契约，业务层和备份恢复无需分叉；`posts` 是第一阶段关系投影表，供后续文章列表、筛选和统计查询逐步切读。后续再按评论、分类标签、用户和统计增量拆分。Edge `auto` 模式下若 PG 初始化失败且存在 `BLOG_KV`，默认回退 KV；设置 `STORAGE_FALLBACK=0` 可关闭该兜底。
 
 ### 5. 安装
 
@@ -170,7 +171,9 @@ docker compose up -d --build
 | `CAPTCHA_SECRET` | 建议配置 32+ 位随机串；未设置时用 KV 自动生成，首次并发可能不一致 |
 | `ADMIN_TRUST_PROXY` | 为 `1` 时信任代理 IP 头；需确认边缘会覆写这些头 |
 | `ADMIN_ALLOW_IPS` | 可选后台/MCP IP 白名单 |
-| `MY_PG_URL` / `MY_PG_SECRET_KEY` | 可选 PostgreSQL Data API 配置；配置后优先使用 PG KV 兼容层 |
+| `STORAGE_DRIVER` | 可选 `auto`（默认）、`postgres`、`kv`、`sqlite`；Edge 不支持 `sqlite` |
+| `STORAGE_FALLBACK` | Edge `auto` 下 PG 失败默认回退 KV；设为 `0` 关闭，其他模式设为 `1` 显式允许 |
+| `MY_PG_URL` / `MY_PG_SECRET_KEY` | 可选 PostgreSQL Data API 配置；`auto` 下完整配置优先于 KV |
 | `PG_BINDING_ALIAS` | 可选 PG 变量前缀，默认 `MY_PG` |
 | `LOG_SINK_URL` / `LOG_SINK_TOKEN` | 可选日志中转（见 `docs/edgeone-logging.md`） |
 
@@ -385,7 +388,7 @@ curl -X POST https://你的域名/mcp \
 │   ├── backup-crypto.js        # AES-256-GCM
 │   ├── security.js             # 限流、IP 解析、安全头、SSRF 校验
 │   ├── auth/                   # 密码、会话、TOTP、重置
-│   ├── storage/                # KV / Blob / SQLite
+│   ├── storage/                # 统一存储工厂、KV / PostgreSQL / SQLite / Blob
 │   ├── render/                 # Markdown + 5iblog 主题
 │   ├── controllers/            # 前台/后台/安装/API/重置
 │   └── plugins-builtin/
