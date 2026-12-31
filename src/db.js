@@ -68,6 +68,8 @@ export class Database {
     this.storageMode = ['sqlite', 'postgres'].includes(storageMode) ? storageMode : 'kv';
     // PG 关系投影读路径开关；仅影响读取，权威写入和备份格式仍走 KV 文档层。
     this.postsRelationEnabled = options.postsRelationEnabled !== false;
+    // 列表投影读路径开关（阶段 3）；与 slug 投影独立，可单独关闭。
+    this.postsListEnabled = options.postsListEnabled !== false;
     this.metrics = kv.metrics || null;
     this.index = createIndexStore(kv);
   }
@@ -704,10 +706,78 @@ export class Database {
   }
 
   /**
+   * PostgreSQL 列表投影读路径（阶段 3）。
+   * 筛选/排序/分页/计数在 PG 内完成；返回整篇文档后用 #indexEntry() 生成
+   * 索引条目，摘要/封面口径与 KV 索引写入完全一致。
+   * 不适用（统计排序、置顶、跨年月份筛选）或异常/空结果时返回 null，
+   * 调用方回退原 idx:posts 路径。
+   */
+  async #listIndexFromProjection(q) {
+    if (!this.postsListEnabled || this.storageMode !== 'postgres') return null;
+    const binding = this.kv?.binding;
+    if (typeof binding?.listPostsProjection !== 'function') return null;
+
+    const {
+      type = 'post', status = 'publish', page = 1, pageSize = 10,
+      categoryMid, tagMid, keywords, order = 'created', year, month, authorId,
+      allStatus = false,
+    } = q;
+    // 浏览/点赞排序依赖独立统计 key；置顶要跨页重排——都保持原 KV 路径
+    if (order === 'views' || order === 'agree') return null;
+    if (Array.isArray(q.stickIds) && q.stickIds.length) return null;
+    // 只给月份不给年份＝每年该月，epoch 区间表达不了，回退
+    if (month && !year) return null;
+
+    // 年月换算成半开区间，用本地时区函数保持与 JS 过滤口径一致
+    let createdFrom = null, createdTo = null;
+    if (year) {
+      const y = Number(year), m = month ? Number(month) : null;
+      createdFrom = Math.floor(new Date(y, m ? m - 1 : 0, 1).getTime() / 1000);
+      createdTo = Math.floor(
+        (m ? new Date(y, m, 1) : new Date(y + 1, 0, 1)).getTime() / 1000
+      );
+    }
+
+    try {
+      const result = await binding.listPostsProjection({
+        type, status, allStatus,
+        categoryMid: categoryMid ?? null,
+        tagMid: tagMid ?? null,
+        authorId: authorId ?? null,
+        keywords: keywords || null,
+        order, page, pageSize,
+        createdFrom, createdTo,
+      });
+      // 空结果可能是投影缺失（迁移未执行/触发器异常），回退 KV 验证一次；
+      // 真空库时 KV 路径同样返回空，仅多一次索引读取，代价可接受。
+      if (!result.total) return null;
+      const items = result.rows.map((row) => {
+        this.kv.primeJSON?.(`post:${row.cid}`, row);
+        return this.#indexEntry(row);
+      });
+      return {
+        items,
+        total: result.total,
+        page,
+        pageSize,
+        pages: Math.max(1, Math.ceil(result.total / pageSize)),
+      };
+    } catch (error) {
+      console.error(
+        '[db] PostgreSQL posts 列表投影查询失败，回退文章索引:',
+        error?.message || error
+      );
+      return null;
+    }
+  }
+
+  /**
    * 内容列表查询（仅返回索引元数据，不加载正文，高性能）
    * @param {object} q type/status/page/pageSize/categoryMid/tagMid/keywords/order/year/month/authorId
    */
   async listContentsIndex(q = {}) {
+    const projected = await this.#listIndexFromProjection(q);
+    if (projected) return projected;
     const {
       type = 'post',
       status = 'publish',
@@ -1168,5 +1238,6 @@ export async function createDatabase(inputEnv = {}) {
   const { kv, blob, driver } = await createStorage(env, { runtime: 'edge' });
   return new Database(kv, blob, driver, {
     postsRelationEnabled: env.PG_POSTS_READ !== '0',
+    postsListEnabled: env.PG_POSTS_LIST !== '0',
   });
 }

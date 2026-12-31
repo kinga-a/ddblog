@@ -65,6 +65,7 @@ export class PgKvBinding {
     this.table = options.table || 'kv';
     this.postsTable = options.postsTable || 'posts';
     this.incrementRpc = options.incrementRpc || 'kv_increment';
+    this.postsListRpc = options.postsListRpc || 'ddblog_post_list';
   }
 
   async get(key, type = 'text') {
@@ -151,6 +152,24 @@ export class PgKvBinding {
 
     if (error) throwSdkError('posts.findBySlug', error);
     return data?.data ?? null;
+  }
+
+  /**
+   * 列表投影查询：筛选/排序/分页/计数在 PG 内完成（0003 迁移的 RPC），
+   * 返回 { total, rows: [完整 post 文档...] }。派生字段由 JS 层计算。
+   */
+  async listPostsProjection(q = {}) {
+    const { data, error } = await this.client.rpc(this.postsListRpc, {
+      p_query: q,
+    });
+    if (error) throwSdkError('posts.list', error);
+
+    const payload = Array.isArray(data) ? data[0] : data;
+    const result = payload?.[this.postsListRpc] ?? payload;
+    if (!result || typeof result !== 'object' || !Array.isArray(result.rows)) {
+      throw new Error('PostgreSQL posts.list 返回了非法结构');
+    }
+    return { total: Number(result.total) || 0, rows: result.rows };
   }
 
   async put(key, value) {

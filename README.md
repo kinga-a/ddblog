@@ -100,6 +100,7 @@ docker compose up -d --build
 | `STORAGE_FALLBACK` | 自动 | Edge `auto` 模式下 PG 初始化失败默认回退 KV；设为 `0` 关闭回退。其他模式设为 `1` 可显式允许回退 |
 | `MY_PG_URL` / `MY_PG_SECRET_KEY` | 空 | EdgeOne Makers PostgreSQL Data API 地址与服务端密钥；也支持 `PG_BINDING_ALIAS` 指定其他前缀 |
 | `PG_POSTS_READ` | `1` | PG 模式下是否优先使用 `posts` 投影查询；设为 `0` 可关闭 |
+| `PG_POSTS_LIST` | `1` | PG 模式下首页/分类/标签/归档等列表是否走 SQL 投影查询（需执行 `0003_posts_list.sql`）；设为 `0` 回退 KV 索引 |
 | `STORAGE_TIMING` | `0` | 设为 `1` 时在请求 JSON 日志中输出存储调用次数与累计耗时；`LOG_LEVEL=debug` 时也会自动开启 |
 | `MAX_BODY_BYTES` | `26214400`（25 MB） | 单请求体上限 |
 | `MAX_UPLOAD_BYTES` | 本地 20 MB / 平台 950 KB | 单附件上限 |
@@ -180,6 +181,7 @@ docker compose up -d --build
 | `MY_PG_URL` / `MY_PG_SECRET_KEY` | 可选 PostgreSQL Data API 配置；`auto` 下完整配置优先于 KV |
 | `PG_BINDING_ALIAS` | 可选 PG 变量前缀，默认 `MY_PG` |
 | `PG_POSTS_READ` | PostgreSQL 下是否优先读 `posts` 投影；默认 `1`，设为 `0` 回退纯 KV 索引读路径 |
+| `PG_POSTS_LIST` | PostgreSQL 下列表查询是否走 `ddblog_post_list` RPC；默认 `1`，设为 `0` 回退 KV 索引。浏览/点赞排序与置顶文章始终走原路径 |
 | `STORAGE_TIMING` | 设为 `1` 时在请求日志增加 `storage` 汇总；`LOG_LEVEL=debug` 时默认开启 |
 | `LOG_SINK_URL` / `LOG_SINK_TOKEN` | 可选日志中转（见 `docs/edgeone-logging.md`） |
 

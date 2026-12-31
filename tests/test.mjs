@@ -1800,6 +1800,142 @@ await test('Database 优先使用 posts 投影并预热请求缓存，异常时�
   ]);
 });
 
+// 模拟 0003 迁移 ddblog_post_list RPC 的语义：在 JS 里按同样规则
+// 筛选/排序/分页/计数，数据源就是 MockKV 中的 post:* 文档。
+function makeFakeListProjection(mock, calls) {
+  return async (q) => {
+    calls.push(q);
+    let rows = [...mock.map.entries()]
+      .filter(([k]) => /^post:[^:]+$/.test(k))
+      .map(([, v]) => JSON.parse(v));
+    rows = rows.filter((r) =>
+      (r.type || 'post') === (q.type || 'post') &&
+      (q.allStatus || (r.status || 'publish') === (q.status || 'publish')) &&
+      (q.categoryMid == null || (r.categories || []).includes(q.categoryMid)) &&
+      (q.tagMid == null || (r.tags || []).includes(q.tagMid)) &&
+      (q.authorId == null || r.authorId === q.authorId) &&
+      (q.createdFrom == null || r.created >= q.createdFrom) &&
+      (q.createdTo == null || r.created < q.createdTo) &&
+      (!q.keywords || String(r.title).toLowerCase().includes(String(q.keywords).toLowerCase()))
+    );
+    const cmp = (a, b) => {
+      if (q.order === 'order') return (a.order || 0) - (b.order || 0) || b.created - a.created || b.cid - a.cid;
+      if (q.order === 'commentsNum') return (b.commentsNum || 0) - (a.commentsNum || 0) || b.created - a.created || b.cid - a.cid;
+      return b.created - a.created || b.cid - a.cid;
+    };
+    rows.sort(cmp);
+    const total = rows.length;
+    const start = ((q.page || 1) - 1) * (q.pageSize || 10);
+    return { total, rows: rows.slice(start, start + (q.pageSize || 10)) };
+  };
+}
+
+await test('PG 列表投影：筛选/排序/分页与 KV 索引口径一致', async () => {
+  const mock = new MockKV();
+  const kv = new KV(mock);
+  const db = new Database(kv, {}, 'postgres');
+  // 造 12 篇：分类 1/2、标签 5、含密码文章与草稿
+  for (let i = 1; i <= 12; i++) {
+    await db.createContent({
+      title: `列表文章 ${i}`, slug: `list-${i}`, type: 'post',
+      text: `正文 ${i} ![img](https://x/${i}.png)`,
+      status: i === 12 ? 'draft' : 'publish',
+      password: i === 11 ? 'secret' : '',
+      categories: [i % 2 ? 1 : 2], tags: i % 3 ? [] : [5], authorId: 1,
+    });
+  }
+  const legacy = await db.listContentsIndex({ pageSize: 5 });
+  const legacyCat = await db.listContentsIndex({ categoryMid: 1, pageSize: 50 });
+  const legacyTag = await db.listContentsIndex({ tagMid: 5, pageSize: 50 });
+  const legacyKw = await db.listContentsIndex({ keywords: '文章 1', pageSize: 50 });
+  const legacyDraft = await db.listContentsIndex({ allStatus: true, pageSize: 50 });
+
+  const calls = [];
+  kv.binding.listPostsProjection = makeFakeListProjection(mock, calls);
+  const pick = (r) => r.items.map((e) => [e.cid, e.abstract, e.cover, e.mode, e.hasPassword]);
+  assert.deepEqual(pick(await db.listContentsIndex({ pageSize: 5 })), pick(legacy), '首页分页口径');
+  assert.equal((await db.listContentsIndex({ pageSize: 5 })).total, legacy.total, '总数口径');
+  assert.deepEqual(
+    pick(await db.listContentsIndex({ categoryMid: 1, pageSize: 50 })),
+    pick(legacyCat), '分类筛选口径',
+  );
+  assert.deepEqual(
+    pick(await db.listContentsIndex({ tagMid: 5, pageSize: 50 })),
+    pick(legacyTag), '标签筛选口径',
+  );
+  assert.deepEqual(
+    pick(await db.listContentsIndex({ keywords: '文章 1', pageSize: 50 })),
+    pick(legacyKw), '关键词口径',
+  );
+  assert.deepEqual(
+    pick(await db.listContentsIndex({ allStatus: true, pageSize: 50 })),
+    pick(legacyDraft), '全状态口径',
+  );
+  // 密码文章摘要必须脱敏
+  const pwd = (await db.listContentsIndex({ allStatus: true, pageSize: 50 }))
+    .items.find((e) => e.hasPassword);
+  assert.equal(pwd.abstract, '', '密码文章摘要应脱敏');
+  // 命中投影后不应再加载 idx:posts（KV 包装有请求缓存，这里以调用参数为准）
+  assert.ok(calls.length >= 5, '列表查询应走投影 RPC');
+});
+
+await test('PG 列表投影：统计排序/置顶/单月筛选走原路径，异常与空结果回退', async () => {
+  const mock = new MockKV();
+  const kv = new KV(mock);
+  const db = new Database(kv, {}, 'postgres');
+  await db.createContent({ title: 'A', slug: 'a', type: 'post', text: 't', status: 'publish', categories: [1], authorId: 1 });
+
+  const calls = [];
+  kv.binding.listPostsProjection = makeFakeListProjection(mock, calls);
+
+  await db.listContentsIndex({ order: 'views' });
+  await db.listContentsIndex({ stickIds: [1] });
+  await db.listContentsIndex({ month: 5 });
+  assert.equal(calls.length, 0, '统计排序/置顶/单月筛选不应调用投影');
+
+  // RPC 报错回退，不影响结果
+  kv.binding.listPostsProjection = async () => { throw new Error('rpc down'); };
+  const fallback = await db.listContentsIndex({});
+  assert.equal(fallback.items.length, 1, 'RPC 异常应回退 KV 索引');
+
+  // 空结果回退 KV 验证（防投影缺失导致首页空白）
+  kv.binding.listPostsProjection = async () => ({ total: 0, rows: [] });
+  const empty = await db.listContentsIndex({});
+  assert.equal(empty.items.length, 1, '投影空结果应回退 KV 索引');
+
+  // 开关关闭
+  db.postsListEnabled = false;
+  kv.binding.listPostsProjection = async () => { throw new Error('不应被调用'); };
+  assert.equal((await db.listContentsIndex({})).items.length, 1);
+});
+
+await test('PG 列表投影：年月过滤换算为本地时区半开区间', async () => {
+  const mock = new MockKV();
+  const kv = new KV(mock);
+  const db = new Database(kv, {}, 'postgres');
+  await db.createContent({ title: 'A', slug: 'a', type: 'post', text: 't', status: 'publish', authorId: 1 });
+
+  const calls = [];
+  kv.binding.listPostsProjection = makeFakeListProjection(mock, calls);
+  await db.listContentsIndex({ year: 2027, month: 1 });
+  const q = calls[calls.length - 1];
+  assert.equal(q.createdFrom, Math.floor(new Date(2027, 0, 1).getTime() / 1000));
+  assert.equal(q.createdTo, Math.floor(new Date(2027, 1, 1).getTime() / 1000));
+  await db.listContentsIndex({ year: 2027 });
+  const qy = calls[calls.length - 1];
+  assert.equal(qy.createdFrom, Math.floor(new Date(2027, 0, 1).getTime() / 1000));
+  assert.equal(qy.createdTo, Math.floor(new Date(2028, 0, 1).getTime() / 1000));
+});
+
+await test('0003 迁移契约：只读 RPC、幂等、无破坏性语句', async () => {
+  const sql = await readFile(new URL('../db/migrations/0003_posts_list.sql', import.meta.url), 'utf8');
+  assert.ok(/CREATE OR REPLACE FUNCTION public\.ddblog_post_list/.test(sql), '应创建 ddblog_post_list');
+  assert.ok(/SECURITY DEFINER/.test(sql), '应与既有投影函数一致使用 SECURITY DEFINER');
+  assert.ok(/STABLE/.test(sql), '只读函数应标记 STABLE');
+  assert.ok(!/TRUNCATE|DELETE FROM|DROP TABLE/i.test(sql), '不得包含破坏性语句');
+  assert.ok(/jsonb_build_object\('total'/.test(sql), '应返回 total/rows 结构');
+});
+
 await test('存储工厂：显式驱动、自动识别和失败回退规则明确', async () => {
   assert.equal(normalizeDriver('PG'), 'postgres');
   assert.equal(normalizeDriver('postgresql'), 'postgres');
