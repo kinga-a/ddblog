@@ -1936,6 +1936,285 @@ await test('0003 迁移契约：只读 RPC、幂等、无破坏性语句', async
   assert.ok(/jsonb_build_object\('total'/.test(sql), '应返回 total/rows 结构');
 });
 
+// ================= 阶段 4：浏览/点赞排序投影 =================
+
+// 模拟 0004 ddblog_post_list_by_stat：筛选口径同 0003，计数取单篇 stat key，
+// 缺失回落冻结旧全表，与 JS getStatsBatch 一致。
+function makeFakeStatListProjection(mock, calls) {
+  const base = makeFakeListProjection(mock, []);
+  return async (q) => {
+    calls.push(q);
+    const kind = q.order === 'agree' ? 'agree' : 'views';
+    const legacy = JSON.parse(mock.map.get(`stat:${kind}`) || '{}');
+    const value = (cid) => {
+      const own = mock.map.get(`stat:${kind}:${cid}`);
+      return own != null ? Number(own) || 0 : Number(legacy[cid]) || 0;
+    };
+    // 借 0003 桩做筛选（pageSize 放大取全量），再按计数排序分页
+    const all = await base({ ...q, order: 'created', page: 1, pageSize: 100 });
+    const rows = [...all.rows].sort((a, b) =>
+      value(b.cid) - value(a.cid) || b.created - a.created || b.cid - a.cid);
+    const start = ((q.page || 1) - 1) * (q.pageSize || 10);
+    return { total: all.total, rows: rows.slice(start, start + (q.pageSize || 10)) };
+  };
+}
+
+await test('PG 统计排序投影：views/agree 与 KV 口径一致，缺失/异常/空结果回退', async () => {
+  const mock = new MockKV();
+  const kv = new KV(mock);
+  const db = new Database(kv, {}, 'postgres');
+  for (let i = 1; i <= 6; i++) {
+    await db.createContent({ title: `热文 ${i}`, slug: `hot-${i}`, type: 'post', text: 't', status: 'publish', authorId: 1 });
+  }
+  const cids = [...mock.map.keys()].filter((k) => /^post:/.test(k)).map((k) => Number(k.slice(5)));
+  // 单篇 key 与旧全表混合：奇数篇走单篇 key，偶数篇只有旧全表值
+  const legacyViews = {};
+  cids.forEach((cid, i) => {
+    if (i % 2 === 0) mock.map.set(`stat:views:${cid}`, String((i + 1) * 10));
+    else legacyViews[cid] = (i + 1) * 3;
+  });
+  mock.map.set('stat:views', JSON.stringify(legacyViews));
+  cids.forEach((cid, i) => mock.map.set(`stat:agree:${cid}`, String(i * 2)));
+
+  const legacyViewsOrder = await db.listContentsIndex({ order: 'views', pageSize: 50 });
+  const legacyAgreeOrder = await db.listContentsIndex({ order: 'agree', pageSize: 50 });
+
+  const calls = [];
+  kv.binding.listPostsByStat = makeFakeStatListProjection(mock, calls);
+  const projectedViews = await db.listContentsIndex({ order: 'views', pageSize: 50 });
+  const projectedAgree = await db.listContentsIndex({ order: 'agree', pageSize: 50 });
+  assert.deepEqual(projectedViews.items.map((e) => e.cid), legacyViewsOrder.items.map((e) => e.cid), 'views 排序口径');
+  assert.deepEqual(projectedAgree.items.map((e) => e.cid), legacyAgreeOrder.items.map((e) => e.cid), 'agree 排序口径');
+  assert.equal(calls.length, 2, '统计排序应走 0004 RPC');
+  assert.equal(calls[0].order, 'views');
+
+  // 分页口径
+  const page2 = await db.listContentsIndex({ order: 'views', page: 2, pageSize: 2 });
+  assert.deepEqual(page2.items.map((e) => e.cid), legacyViewsOrder.items.slice(2, 4).map((e) => e.cid), '统计排序分页');
+  assert.equal(page2.total, legacyViewsOrder.total);
+
+  // RPC 缺失（迁移未执行）→ 回退 KV，不报错
+  delete kv.binding.listPostsByStat;
+  assert.deepEqual(
+    (await db.listContentsIndex({ order: 'views', pageSize: 50 })).items.map((e) => e.cid),
+    legacyViewsOrder.items.map((e) => e.cid), 'RPC 缺失回退',
+  );
+
+  // RPC 异常 / 空结果 → 回退
+  kv.binding.listPostsByStat = async () => { throw new Error('rpc down'); };
+  assert.equal((await db.listContentsIndex({ order: 'views' })).items.length, 6, '异常回退');
+  kv.binding.listPostsByStat = async () => ({ total: 0, rows: [] });
+  assert.equal((await db.listContentsIndex({ order: 'views' })).items.length, 6, '空结果回退');
+
+  // 开关关闭
+  db.postsListEnabled = false;
+  kv.binding.listPostsByStat = async () => { throw new Error('不应被调用'); };
+  assert.equal((await db.listContentsIndex({ order: 'views' })).items.length, 6);
+});
+
+await test('0004 迁移契约：只读 RPC、幂等、无破坏性语句', async () => {
+  const sql = await readFile(new URL('../db/migrations/0004_post_stat_list.sql', import.meta.url), 'utf8');
+  assert.ok(/CREATE OR REPLACE FUNCTION public\.ddblog_post_list_by_stat/.test(sql));
+  assert.ok(/STABLE/.test(sql) && /SECURITY DEFINER/.test(sql));
+  assert.ok(!/TRUNCATE|DELETE FROM|DROP TABLE/i.test(sql), '不得包含破坏性语句');
+  assert.ok(/stat:' \|\| v_kind/.test(sql), '计数应取单篇 stat key');
+  assert.ok(/v_legacy/.test(sql), '应回落冻结旧全表');
+});
+
+// ================= 阶段 5：评论投影 =================
+
+// 模拟 0005 ddblog_comment_list 的三种模式
+function makeFakeCommentsProjection(mock, calls) {
+  return async (q) => {
+    calls.push(q);
+    let rows = [...mock.map.entries()]
+      .filter(([k]) => /^cmt:[^:]+$/.test(k))
+      .map(([, v]) => JSON.parse(v));
+    if (q.mode === 'cid') {
+      rows = rows.filter((r) => r.cid === q.cid && r.status === 'approved')
+        .sort((a, b) => a.created - b.created || a.coid - b.coid);
+      return { total: rows.length, rows };
+    }
+    if (q.mode === 'recent') {
+      rows = rows.sort((a, b) => b.created - a.created || a.coid - b.coid)
+        .slice(0, q.limit || 5)
+        .filter((r) => r.status === 'approved');
+      return { total: rows.length, rows };
+    }
+    rows = rows.sort((a, b) => b.created - a.created || a.coid - b.coid);
+    if (q.status) rows = rows.filter((r) => r.status === q.status);
+    const total = rows.length;
+    const start = ((q.page || 1) - 1) * (q.pageSize || 20);
+    return { total, rows: rows.slice(start, start + (q.pageSize || 20)) };
+  };
+}
+
+await test('PG 评论投影：cid/all/recent 与 KV 口径一致，空结果信任、异常回退', async () => {
+  const mock = new MockKV();
+  const kv = new KV(mock);
+  const db = new Database(kv, {}, 'postgres');
+  const post = await db.createContent({ title: '评论文', slug: 'cmt-post', type: 'post', text: 't', status: 'publish', authorId: 1 });
+  const post2 = await db.createContent({ title: '评论文2', slug: 'cmt-post-2', type: 'post', text: 't', status: 'publish', authorId: 1 });
+  for (let i = 1; i <= 7; i++) {
+    await db.createComment({
+      cid: i <= 5 ? post.cid : post2.cid, author: `访客${i}`, mail: `v${i}@x.com`,
+      text: `评论 ${i}`, status: i === 3 ? 'waiting' : 'approved',
+    });
+  }
+  const legacyCid = await db.listComments(post.cid);
+  const legacyAll = await db.listAllComments({ page: 1, pageSize: 3 });
+  const legacyWaiting = await db.listAllComments({ status: 'waiting', pageSize: 50 });
+  const legacyRecent = await db.recentComments(4);
+
+  const calls = [];
+  kv.binding.listCommentsProjection = makeFakeCommentsProjection(mock, calls);
+  assert.deepEqual(await db.listComments(post.cid), legacyCid, '文章评论口径（含待审过滤与升序）');
+  const all = await db.listAllComments({ page: 1, pageSize: 3 });
+  assert.deepEqual(all.items, legacyAll.items, '后台评论分页口径');
+  assert.equal(all.total, legacyAll.total, '后台评论总数口径');
+  assert.deepEqual((await db.listAllComments({ status: 'waiting', pageSize: 50 })).items, legacyWaiting.items, '待审筛选口径');
+  assert.deepEqual(await db.recentComments(4), legacyRecent, '最新回复口径（先取N再过滤）');
+  assert.equal(calls.length, 4, '评论读取应走投影 RPC');
+
+  // 空结果直接信任：无评论文章不应再读 idx:cmts
+  const emptyPost = await db.createContent({ title: '无评论', slug: 'no-cmt', type: 'post', text: 't', status: 'publish', authorId: 1 });
+  const idxReads = [];
+  const origGet = mock.get.bind(mock);
+  mock.get = async (key, opts) => { if (key === 'idx:cmts') idxReads.push(key); return origGet(key, opts); };
+  db.index.invalidate('idx:cmts');
+  assert.deepEqual(await db.listComments(emptyPost.cid), [], '无评论文章返回空');
+  assert.equal(idxReads.length, 0, '空结果不应回读评论索引');
+  mock.get = origGet;
+
+  // RPC 异常回退
+  kv.binding.listCommentsProjection = async () => { throw new Error('rpc down'); };
+  assert.deepEqual(await db.listComments(post.cid), legacyCid, '异常回退 KV');
+  assert.equal((await db.listAllComments({ pageSize: 3 })).total, legacyAll.total, '异常回退总数');
+
+  // 开关关闭
+  db.commentsRelationEnabled = false;
+  kv.binding.listCommentsProjection = async () => { throw new Error('不应被调用'); };
+  assert.deepEqual(await db.listComments(post.cid), legacyCid);
+});
+
+await test('0005 迁移契约：投影表 + 触发器 + 只读 RPC，回填幂等', async () => {
+  const sql = await readFile(new URL('../db/migrations/0005_comments.sql', import.meta.url), 'utf8');
+  assert.ok(/CREATE TABLE IF NOT EXISTS public\.comments/.test(sql));
+  assert.ok(/CREATE OR REPLACE FUNCTION public\.ddblog_comment_list/.test(sql));
+  assert.ok(/CREATE TRIGGER trg_kv_comments_sync/.test(sql));
+  assert.ok(/migration:0005_comments_backfilled/.test(sql), '回填应有幂等标记');
+  assert.ok(!/TRUNCATE|DROP TABLE/i.test(sql), '不得包含破坏性语句');
+  assert.ok(!/DELETE FROM public\.kv/i.test(sql), '不得删权威 kv 数据');
+});
+
+// ================= 阶段 6：metas / users 投影 =================
+
+function installFakeMetaUserProjection(mock, calls = {}) {
+  const metas = () => [...mock.map.entries()]
+    .filter(([k]) => /^meta:[^:]+$/.test(k)).map(([, v]) => JSON.parse(v));
+  const users = () => [...mock.map.entries()]
+    .filter(([k]) => /^user:[^:]+$/.test(k)).map(([, v]) => JSON.parse(v));
+  return {
+    async listMetasProjection(type) {
+      (calls.listMetas ||= []).push(type);
+      return metas().filter((m) => !type || m.type === type)
+        .sort((a, b) => (a.order || 0) - (b.order || 0) || a.mid - b.mid);
+    },
+    async findMetaBySlug(slug, type) {
+      (calls.findBySlug ||= []).push([slug, type]);
+      return metas().filter((m) => m.slug === slug && m.type === type)
+        .sort((a, b) => a.mid - b.mid)[0] ?? null;
+    },
+    async getMetasBatchProjection(mids) {
+      (calls.batch ||= []).push(mids);
+      const set = new Set(mids.map(Number));
+      return metas().filter((m) => set.has(m.mid));
+    },
+    async listUsersProjection() {
+      (calls.listUsers ||= []).push(1);
+      return users().sort((a, b) => a.uid - b.uid);
+    },
+  };
+}
+
+await test('PG metas 投影：列表/按slug/批量与 KV 口径一致，异常与缺条回退', async () => {
+  const mock = new MockKV();
+  const kv = new KV(mock);
+  const db = new Database(kv, {}, 'postgres');
+  const cat = await db.createMeta({ name: '默认分类', slug: 'default', type: 'category' });
+  const tag = await db.createMeta({ name: '标签A', slug: 'tag-a', type: 'tag' });
+  await db.updateMeta(cat.mid, { order: 2, count: 3 });
+  const legacyCats = await db.listMetas('category');
+  const legacyAll = await db.listMetas();
+  const legacyBySlug = await db.getMetaBySlug('tag-a', 'tag');
+  const legacyBatch = await db.getMetasBatch([cat.mid, tag.mid]);
+
+  const calls = {};
+  Object.assign(kv.binding, installFakeMetaUserProjection(mock, calls));
+  assert.deepEqual(await db.listMetas('category'), legacyCats, '分类列表口径');
+  assert.deepEqual(await db.listMetas(), legacyAll, '全量列表口径');
+  assert.deepEqual(await db.getMetaBySlug('tag-a', 'tag'), legacyBySlug, '按 slug 查询口径');
+  assert.deepEqual(await db.getMetasBatch([cat.mid, tag.mid]), legacyBatch, '批量查询口径（含顺序）');
+  assert.ok(calls.listMetas?.length >= 2 && calls.findBySlug?.length === 1 && calls.batch?.length === 1, '应走投影');
+
+  // 投影缺条 → 回退 KV 补齐
+  kv.binding.getMetasBatchProjection = async () => [legacyBatch[0]];
+  assert.deepEqual(await db.getMetasBatch([cat.mid, tag.mid]), legacyBatch, '缺条回退');
+
+  // 异常回退
+  kv.binding.listMetasProjection = async () => { throw new Error('rpc down'); };
+  assert.deepEqual(await db.listMetas('category'), legacyCats, '异常回退');
+  kv.binding.findMetaBySlug = async () => { throw new Error('rpc down'); };
+  assert.deepEqual(await db.getMetaBySlug('tag-a', 'tag'), legacyBySlug, 'slug 异常回退');
+
+  // 开关关闭
+  db.metasRelationEnabled = false;
+  kv.binding.listMetasProjection = async () => { throw new Error('不应被调用'); };
+  assert.deepEqual(await db.listMetas('category'), legacyCats);
+});
+
+await test('PG users 投影：列表走投影、空/异常回退，登录链路不受影响', async () => {
+  const mock = new MockKV();
+  const kv = new KV(mock);
+  const db = new Database(kv, {}, 'postgres');
+  const king = await db.createUser({ name: 'king', mail: 'k@x.com', password: 'pw123456', screenName: 'King' });
+  await db.createUser({ name: 'editor', mail: 'e@x.com', password: 'pw123456', screenName: 'Editor', group: 'editor' });
+  const legacy = await db.listUsers();
+
+  const calls = {};
+  Object.assign(kv.binding, installFakeMetaUserProjection(mock, calls));
+  const projected = await db.listUsers();
+  assert.deepEqual(projected.map((u) => u.uid), legacy.map((u) => u.uid), '用户列表口径');
+  assert.equal(calls.listUsers?.length, 1, '应走投影');
+
+  // 登录链路不经过投影：getUserByName 仍走 KV 点查
+  const before = calls.listUsers.length;
+  const byName = await db.getUserByName('king');
+  assert.equal(byName.uid, king.uid);
+  assert.equal(calls.listUsers.length, before, '登录查询不应调用用户投影');
+
+  // 空结果 / 异常回退
+  kv.binding.listUsersProjection = async () => [];
+  assert.deepEqual((await db.listUsers()).map((u) => u.uid), legacy.map((u) => u.uid), '空结果回退');
+  kv.binding.listUsersProjection = async () => { throw new Error('rpc down'); };
+  assert.deepEqual((await db.listUsers()).map((u) => u.uid), legacy.map((u) => u.uid), '异常回退');
+
+  // 开关关闭
+  db.usersRelationEnabled = false;
+  kv.binding.listUsersProjection = async () => { throw new Error('不应被调用'); };
+  assert.equal((await db.listUsers()).length, 2);
+});
+
+await test('0006 迁移契约：metas/users 投影表 + 触发器，回填幂等', async () => {
+  const sql = await readFile(new URL('../db/migrations/0006_metas_users.sql', import.meta.url), 'utf8');
+  assert.ok(/CREATE TABLE IF NOT EXISTS public\.metas/.test(sql));
+  assert.ok(/CREATE TABLE IF NOT EXISTS public\.users/.test(sql));
+  assert.ok(/CREATE TRIGGER trg_kv_metas_users_sync/.test(sql));
+  assert.ok(/migration:0006_metas_users_backfilled/.test(sql), '回填应有幂等标记');
+  assert.ok(!/TRUNCATE|DROP TABLE/i.test(sql), '不得包含破坏性语句');
+  assert.ok(!/DELETE FROM public\.kv/i.test(sql), '不得删权威 kv 数据');
+});
+
 await test('存储工厂：显式驱动、自动识别和失败回退规则明确', async () => {
   assert.equal(normalizeDriver('PG'), 'postgres');
   assert.equal(normalizeDriver('postgresql'), 'postgres');

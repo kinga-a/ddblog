@@ -93,6 +93,9 @@ const createDatabase = async () => {
   return new Database(kv, blob, driver, {
     postsRelationEnabled: process.env.PG_POSTS_READ !== '0',
     postsListEnabled: process.env.PG_POSTS_LIST !== '0',
+    commentsRelationEnabled: process.env.PG_COMMENTS_READ !== '0',
+    metasRelationEnabled: process.env.PG_METAS_READ !== '0',
+    usersRelationEnabled: process.env.PG_USERS_READ !== '0',
   });
 };
 

@@ -66,6 +66,11 @@ export class PgKvBinding {
     this.postsTable = options.postsTable || 'posts';
     this.incrementRpc = options.incrementRpc || 'kv_increment';
     this.postsListRpc = options.postsListRpc || 'ddblog_post_list';
+    this.postsStatListRpc = options.postsStatListRpc || 'ddblog_post_list_by_stat';
+    this.commentsTable = options.commentsTable || 'comments';
+    this.commentsListRpc = options.commentsListRpc || 'ddblog_comment_list';
+    this.metasTable = options.metasTable || 'metas';
+    this.usersTable = options.usersTable || 'users';
   }
 
   async get(key, type = 'text') {
@@ -170,6 +175,89 @@ export class PgKvBinding {
       throw new Error('PostgreSQL posts.list 返回了非法结构');
     }
     return { total: Number(result.total) || 0, rows: result.rows };
+  }
+
+  /** 解包 RPC 返回的 { total, rows }，兼容 Data API 的数组/函数名包裹两种形态。 */
+  #unwrapRowsPayload(data, rpcName, action) {
+    const payload = Array.isArray(data) ? data[0] : data;
+    const result = payload?.[rpcName] ?? payload;
+    if (!result || typeof result !== 'object' || !Array.isArray(result.rows)) {
+      throw new Error(`PostgreSQL ${action} 返回了非法结构`);
+    }
+    return { total: Number(result.total) || 0, rows: result.rows };
+  }
+
+  /**
+   * 浏览/点赞排序的列表投影（0004 迁移的 RPC）。计数口径与 getStatsBatch 一致：
+   * 单篇 stat key 优先，缺失回落冻结旧全表。返回结构与 listPostsProjection 相同。
+   */
+  async listPostsByStat(q = {}) {
+    const { data, error } = await this.client.rpc(this.postsStatListRpc, {
+      p_query: q,
+    });
+    if (error) throwSdkError('posts.listByStat', error);
+    return this.#unwrapRowsPayload(data, this.postsStatListRpc, 'posts.listByStat');
+  }
+
+  /**
+   * 评论投影查询（0005 迁移的 RPC）：mode = cid | all | recent，
+   * 返回 { total, rows: [完整 cmt 文档...] }，排序在 PG 内完成。
+   */
+  async listCommentsProjection(q = {}) {
+    const { data, error } = await this.client.rpc(this.commentsListRpc, {
+      p_query: q,
+    });
+    if (error) throwSdkError('comments.list', error);
+    return this.#unwrapRowsPayload(data, this.commentsListRpc, 'comments.list');
+  }
+
+  /** 分类/标签投影列表（0006 表），按 order 升序、mid 升序，与 JS 排序口径一致。 */
+  async listMetasProjection(type = null) {
+    let query = this.client
+      .from(this.metasTable)
+      .select('data')
+      .order('menu_order', { ascending: true })
+      .order('mid', { ascending: true });
+    if (type) query = query.eq('type', String(type));
+    const { data, error } = await query;
+    if (error) throwSdkError('metas.list', error);
+    return (Array.isArray(data) ? data : []).map((row) => row?.data).filter(Boolean);
+  }
+
+  /** 按 slug + 类型查分类/标签；同 slug 多条时取 mid 最小者（对应索引插入顺序）。 */
+  async findMetaBySlug(slug, type) {
+    const { data, error } = await this.client
+      .from(this.metasTable)
+      .select('data')
+      .eq('slug', String(slug))
+      .eq('type', String(type))
+      .order('mid', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) throwSdkError('metas.findBySlug', error);
+    return data?.data ?? null;
+  }
+
+  /** 批量读取分类/标签详情，一次 IN 查询替代逐条点查。 */
+  async getMetasBatchProjection(mids) {
+    const ids = [...new Set((mids || []).map((mid) => Number(mid)).filter(Number.isFinite))];
+    if (!ids.length) return [];
+    const { data, error } = await this.client
+      .from(this.metasTable)
+      .select('data')
+      .in('mid', ids);
+    if (error) throwSdkError('metas.batch', error);
+    return (Array.isArray(data) ? data : []).map((row) => row?.data).filter(Boolean);
+  }
+
+  /** 用户投影列表（0006 表），按 uid 升序；仅服务后台列表，登录链路仍走 KV 点查。 */
+  async listUsersProjection() {
+    const { data, error } = await this.client
+      .from(this.usersTable)
+      .select('data')
+      .order('uid', { ascending: true });
+    if (error) throwSdkError('users.list', error);
+    return (Array.isArray(data) ? data : []).map((row) => row?.data).filter(Boolean);
   }
 
   async put(key, value) {

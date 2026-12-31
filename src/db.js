@@ -70,6 +70,12 @@ export class Database {
     this.postsRelationEnabled = options.postsRelationEnabled !== false;
     // 列表投影读路径开关（阶段 3）；与 slug 投影独立，可单独关闭。
     this.postsListEnabled = options.postsListEnabled !== false;
+    // 评论投影读路径开关（阶段 5）；关闭后回退 idx:cmts + 批量读。
+    this.commentsRelationEnabled = options.commentsRelationEnabled !== false;
+    // 分类/标签投影读路径开关（阶段 6）。
+    this.metasRelationEnabled = options.metasRelationEnabled !== false;
+    // 用户列表投影读路径开关（阶段 6）；登录链路不受影响，始终走 KV 点查。
+    this.usersRelationEnabled = options.usersRelationEnabled !== false;
     this.metrics = kv.metrics || null;
     this.index = createIndexStore(kv);
   }
@@ -180,6 +186,27 @@ export class Database {
     return user;
   }
   async listUsers() {
+    // 用户列表投影（阶段 6）：仅后台列表使用；登录/会话校验仍走 KV 点查。
+    // 空结果回退 KV——已安装站点至少有一个用户，空即投影异常。
+    if (
+      this.usersRelationEnabled && this.storageMode === 'postgres' &&
+      typeof this.kv?.binding?.listUsersProjection === 'function'
+    ) {
+      try {
+        const rows = await this.kv.binding.listUsersProjection();
+        if (rows.length) {
+          for (const u of rows) {
+            if (u && u.uid != null) this.kv.primeJSON?.(`user:${u.uid}`, u);
+          }
+          return [...rows].sort((a, b) => a.uid - b.uid);
+        }
+      } catch (error) {
+        console.error(
+          '[db] PostgreSQL users 投影查询失败，回退 KV:',
+          error?.message || error
+        );
+      }
+    }
     const keys = (await this.kv.listKeys('user:')).filter(
       (k) => !k.startsWith('usern:') && !k.startsWith('userm:')
     );
@@ -706,24 +733,27 @@ export class Database {
   }
 
   /**
-   * PostgreSQL 列表投影读路径（阶段 3）。
+   * PostgreSQL 列表投影读路径（阶段 3/4）。
    * 筛选/排序/分页/计数在 PG 内完成；返回整篇文档后用 #indexEntry() 生成
    * 索引条目，摘要/封面口径与 KV 索引写入完全一致。
-   * 不适用（统计排序、置顶、跨年月份筛选）或异常/空结果时返回 null，
-   * 调用方回退原 idx:posts 路径。
+   * 浏览/点赞排序走 0004 统计排序 RPC；不适用（置顶、跨年月份筛选、
+   * 统计 RPC 缺失）或异常/空结果时返回 null，调用方回退原 idx:posts 路径。
    */
   async #listIndexFromProjection(q) {
     if (!this.postsListEnabled || this.storageMode !== 'postgres') return null;
     const binding = this.kv?.binding;
-    if (typeof binding?.listPostsProjection !== 'function') return null;
 
     const {
       type = 'post', status = 'publish', page = 1, pageSize = 10,
       categoryMid, tagMid, keywords, order = 'created', year, month, authorId,
       allStatus = false,
     } = q;
-    // 浏览/点赞排序依赖独立统计 key；置顶要跨页重排——都保持原 KV 路径
-    if (order === 'views' || order === 'agree') return null;
+    // 浏览/点赞排序走 0004 的统计排序 RPC（阶段 4）；迁移未执行/绑定不支持时回退 KV
+    const byStat = order === 'views' || order === 'agree';
+    if (byStat) {
+      if (typeof binding?.listPostsByStat !== 'function') return null;
+    } else if (typeof binding?.listPostsProjection !== 'function') return null;
+    // 置顶要跨页重排——保持原 KV 路径
     if (Array.isArray(q.stickIds) && q.stickIds.length) return null;
     // 只给月份不给年份＝每年该月，epoch 区间表达不了，回退
     if (month && !year) return null;
@@ -739,7 +769,7 @@ export class Database {
     }
 
     try {
-      const result = await binding.listPostsProjection({
+      const payload = {
         type, status, allStatus,
         categoryMid: categoryMid ?? null,
         tagMid: tagMid ?? null,
@@ -747,7 +777,10 @@ export class Database {
         keywords: keywords || null,
         order, page, pageSize,
         createdFrom, createdTo,
-      });
+      };
+      const result = byStat
+        ? await binding.listPostsByStat(payload)
+        : await binding.listPostsProjection(payload);
       // 空结果可能是投影缺失（迁移未执行/触发器异常），回退 KV 验证一次；
       // 真空库时 KV 路径同样返回空，仅多一次索引读取，代价可接受。
       if (!result.total) return null;
@@ -935,7 +968,39 @@ export class Database {
   async #loadMetaIndex() {
     return await this.#loadCachedIndex('idx:metas');
   }
+  /**
+   * 分类/标签投影读路径（阶段 6）。异常或空结果返回 null 回退 KV 索引：
+   * 分类/标签数量少，空结果多一次索引读取代价可忽略，却能兜住迁移未执行的情况。
+   */
+  async #metasFromProjection(read) {
+    if (!this.metasRelationEnabled || this.storageMode !== 'postgres') return null;
+    const binding = this.kv?.binding;
+    try {
+      const rows = await read(binding);
+      if (!Array.isArray(rows) || !rows.length) return null;
+      for (const row of rows) {
+        if (row && row.mid != null) this.kv.primeJSON?.(`meta:${row.mid}`, row);
+      }
+      return rows;
+    } catch (error) {
+      console.error(
+        '[db] PostgreSQL metas 投影查询失败，回退分类标签索引:',
+        error?.message || error
+      );
+      return null;
+    }
+  }
   async listMetas(type) {
+    const binding = this.kv?.binding;
+    if (typeof binding?.listMetasProjection === 'function') {
+      const projected = await this.#metasFromProjection((b) => b.listMetasProjection(type || null));
+      if (projected) {
+        return projected
+          .filter((m) => m && m.mid != null)
+          .map((m) => ({ ...m, slug: m.slug || String(m.mid), name: m.name || String(m.mid) }))
+          .sort((a, b) => (a.order || 0) - (b.order || 0));
+      }
+    }
     const idx = (await this.#loadMetaIndex())
       .filter((m) => m && m.mid != null && (!type || m.type === type));
     const values = await this.kv.getBatch(idx.map((m) => `meta:${m.mid}`));
@@ -953,14 +1018,42 @@ export class Database {
     return await this.kv.getJSON(`meta:${mid}`);
   }
   async getMetaBySlug(slug, type) {
+    const binding = this.kv?.binding;
+    if (
+      this.metasRelationEnabled && this.storageMode === 'postgres' &&
+      typeof binding?.findMetaBySlug === 'function'
+    ) {
+      try {
+        const row = await binding.findMetaBySlug(slug, type);
+        if (row && row.mid != null) {
+          this.kv.primeJSON?.(`meta:${row.mid}`, row);
+          return row;
+        }
+        // 投影无命中：可能迁移未回填，回退索引确认一次（404 场景多一次索引读，可接受）
+      } catch (error) {
+        console.error(
+          '[db] PostgreSQL metas 按 slug 查询失败，回退分类标签索引:',
+          error?.message || error
+        );
+      }
+    }
     const idx = await this.#loadMetaIndex();
     const hit = idx.find((m) => m.slug === slug && m.type === type);
     return hit ? await this.getMeta(hit.mid) : null;
   }
 
-  /** 批量获取分类/标签详情 */
+  /** 批量获取分类/标签详情：投影一次 IN 查询，回退逐条点查 */
   async getMetasBatch(mids) {
     if (!mids.length) return [];
+    const binding = this.kv?.binding;
+    if (typeof binding?.getMetasBatchProjection === 'function') {
+      const projected = await this.#metasFromProjection((b) => b.getMetasBatchProjection(mids));
+      if (projected && projected.length === new Set(mids).size) {
+        const byMid = new Map(projected.map((m) => [m.mid, m]));
+        return mids.map((mid) => byMid.get(mid)).filter(Boolean);
+      }
+      // 投影缺条（迁移未回填/触发器异常）时回退 KV，保证不缺分类
+    }
     const rows = await Promise.all(mids.map((mid) => this.kv.getJSON(`meta:${mid}`)));
     return rows.filter(Boolean);
   }
@@ -1082,8 +1175,34 @@ export class Database {
     if (row.status === 'approved') await this.#bumpCommentsNum(row.cid, -1);
     return true;
   }
-  /** 某内容的已通过评论（含嵌套结构）——批量加载 */
+  /**
+   * 评论投影读路径（阶段 5）。RPC 异常返回 null，调用方回退 idx:cmts；
+   * 空结果直接信任——回填与触发器在同一迁移内完成，表空即真无评论，
+   * 避免每篇文章页都多读一次评论索引。
+   */
+  async #commentsFromProjection(q) {
+    if (!this.commentsRelationEnabled || this.storageMode !== 'postgres') return null;
+    const binding = this.kv?.binding;
+    if (typeof binding?.listCommentsProjection !== 'function') return null;
+    try {
+      const result = await binding.listCommentsProjection(q);
+      for (const row of result.rows) {
+        if (row && row.coid != null) this.kv.primeJSON?.(`cmt:${row.coid}`, row);
+      }
+      return result;
+    } catch (error) {
+      console.error(
+        '[db] PostgreSQL 评论投影查询失败，回退评论索引:',
+        error?.message || error
+      );
+      return null;
+    }
+  }
+
+  /** 某内容的已通过评论（含嵌套结构）——投影优先，回退批量加载 */
   async listComments(cid) {
+    const projected = await this.#commentsFromProjection({ mode: 'cid', cid });
+    if (projected) return projected.rows; // SQL 已按 created 升序排好
     const idx = await this.#loadCmtIndex();
     const coids = idx
       .filter((c) => c.cid === cid && c.status === 'approved')
@@ -1099,8 +1218,14 @@ export class Database {
     return rows.filter(Boolean);
   }
 
-  /** 后台评论管理——批量加载 */
+  /** 后台评论管理——投影内分页，回退批量加载 */
   async listAllComments({ status, page = 1, pageSize = 20 }) {
+    const projected = await this.#commentsFromProjection({
+      mode: 'all', status: status || null, page, pageSize,
+    });
+    if (projected) {
+      return { items: projected.rows, total: projected.total, page, pageSize };
+    }
     const idx = await this.#loadCmtIndex();
     let list = [...idx].sort((a, b) => b.created - a.created);
     if (status) list = list.filter((c) => c.status === status);
@@ -1115,6 +1240,8 @@ export class Database {
   }
 
   async recentComments(n = 5) {
+    const projected = await this.#commentsFromProjection({ mode: 'recent', limit: n });
+    if (projected) return projected.rows;
     const idx = await this.#loadCmtIndex();
     const coids = [...idx]
       .sort((a, b) => b.created - a.created)
@@ -1239,5 +1366,8 @@ export async function createDatabase(inputEnv = {}) {
   return new Database(kv, blob, driver, {
     postsRelationEnabled: env.PG_POSTS_READ !== '0',
     postsListEnabled: env.PG_POSTS_LIST !== '0',
+    commentsRelationEnabled: env.PG_COMMENTS_READ !== '0',
+    metasRelationEnabled: env.PG_METAS_READ !== '0',
+    usersRelationEnabled: env.PG_USERS_READ !== '0',
   });
 }

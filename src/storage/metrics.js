@@ -16,6 +16,13 @@ const TRACKED_METHODS = new Set([
   'increment',
   'findPostDataByCid',
   'findPostDataBySlug',
+  'listPostsProjection',
+  'listPostsByStat',
+  'listCommentsProjection',
+  'listMetasProjection',
+  'findMetaBySlug',
+  'getMetasBatchProjection',
+  'listUsersProjection',
 ]);
 
 function round(value) {
@@ -34,6 +41,9 @@ function itemCount(method, args, result) {
     if (method === 'deleteBatch') return Array.isArray(args?.[0]) ? args[0].length : 0;
     if (method === 'get' || method === 'put' || method === 'delete') return 1;
     if (method.startsWith('find')) return result ? 1 : 0;
+    // 投影读：{ total, rows } 或文档数组
+    if (Array.isArray(result?.rows)) return result.rows.length;
+    if (Array.isArray(result)) return result.length;
   } catch {
     return 0;
   }

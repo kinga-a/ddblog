@@ -100,7 +100,10 @@ docker compose up -d --build
 | `STORAGE_FALLBACK` | 自动 | Edge `auto` 模式下 PG 初始化失败默认回退 KV；设为 `0` 关闭回退。其他模式设为 `1` 可显式允许回退 |
 | `MY_PG_URL` / `MY_PG_SECRET_KEY` | 空 | EdgeOne Makers PostgreSQL Data API 地址与服务端密钥；也支持 `PG_BINDING_ALIAS` 指定其他前缀 |
 | `PG_POSTS_READ` | `1` | PG 模式下是否优先使用 `posts` 投影查询；设为 `0` 可关闭 |
-| `PG_POSTS_LIST` | `1` | PG 模式下首页/分类/标签/归档等列表是否走 SQL 投影查询（需执行 `0003_posts_list.sql`）；设为 `0` 回退 KV 索引 |
+| `PG_POSTS_LIST` | `1` | PG 模式下首页/分类/标签/归档等列表是否走 SQL 投影查询（需执行 `0003_posts_list.sql`）；浏览/点赞排序走 `0004_post_stat_list.sql`；设为 `0` 回退 KV 索引 |
+| `PG_COMMENTS_READ` | `1` | PG 模式下文章评论/后台评论管理/最新回复是否走 `comments` 投影（需执行 `0005_comments.sql`）；设为 `0` 回退 `idx:cmts` |
+| `PG_METAS_READ` | `1` | PG 模式下分类/标签列表与查询是否走 `metas` 投影（需执行 `0006_metas_users.sql`）；设为 `0` 回退 `idx:metas` |
+| `PG_USERS_READ` | `1` | PG 模式下后台用户列表是否走 `users` 投影（同上迁移）；设为 `0` 回退 KV。登录链路始终走 KV 点查，不受此开关影响 |
 | `STORAGE_TIMING` | `0` | 设为 `1` 时在请求 JSON 日志中输出存储调用次数与累计耗时；`LOG_LEVEL=debug` 时也会自动开启 |
 | `MAX_BODY_BYTES` | `26214400`（25 MB） | 单请求体上限 |
 | `MAX_UPLOAD_BYTES` | 本地 20 MB / 平台 950 KB | 单附件上限 |
@@ -157,7 +160,7 @@ docker compose up -d --build
 4. 重新部署；`STORAGE_DRIVER=auto` 且检测到完整 PG 配置时会使用 PostgreSQL，后台「存储后端」显示为 `PostgreSQL`。也可显式设置 `STORAGE_DRIVER=postgres`，此时缺少配置或初始化失败会直接报错，不会静默切到 KV。
 5. 从旧 KV/SQLite 迁移时，可先在旧后台导出备份，再在新 PG 实例的后台导入；备份格式仍保持 `5iblog-backup` 不变。
 
-当前 `public.kv` 仍是权威文档存储，统一存储工厂负责选择 PostgreSQL、Edge KV 或 SQLite 驱动，PG/SQLite/KV 均对齐同一套 `get/put/delete/list/increment` 文档契约，业务层和备份恢复无需分叉。`posts` 是第一阶段关系投影表：文章/页面按 slug 查询会优先使用 `(slug, type)` 投影索引并预热请求缓存，投影缺失或查询异常时自动回退 `idx:posts` 与 KV 文档；设置 `PG_POSTS_READ=0` 可关闭投影读路径。文章列表筛选、统计以及评论、分类标签、用户等实体仍按增量顺序继续拆分。Edge `auto` 模式下若 PG 初始化失败且存在 `BLOG_KV`，默认回退 KV；设置 `STORAGE_FALLBACK=0` 可关闭该兜底。
+当前 `public.kv` 仍是权威文档存储，统一存储工厂负责选择 PostgreSQL、Edge KV 或 SQLite 驱动，PG/SQLite/KV 均对齐同一套 `get/put/delete/list/increment` 文档契约，业务层和备份恢复无需分叉。关系投影已覆盖四类实体：`posts`（按 slug/cid 点查 + 列表筛选排序分页 + 浏览/点赞排序）、`comments`（文章评论、后台评论管理、最新回复）、`metas`（分类/标签列表、按 slug 查询、批量读取）、`users`（后台用户列表；登录链路保持 KV 点查）。所有投影由触发器从 kv 同步，读路径异常或投影缺失时自动回退 KV 索引，可用 `PG_POSTS_READ` / `PG_POSTS_LIST` / `PG_COMMENTS_READ` / `PG_METAS_READ` / `PG_USERS_READ` 分别关闭。Edge `auto` 模式下若 PG 初始化失败且存在 `BLOG_KV`，默认回退 KV；设置 `STORAGE_FALLBACK=0` 可关闭该兜底。
 
 匿名访客的前台 HTML 有一层 60 秒快照缓存，任何内容/评论/分类/设置变更都会让快照整表换代，登录用户与带文章密码 cookie 的请求始终绕过。PostgreSQL 模式下快照写入 EdgeOne 边缘函数独立缓存（命名空间 `ddblog-snap`），命中后不再访问 PG；Edge KV 与 SQLite 模式沿用各自的 KV 快照。
 
@@ -181,7 +184,8 @@ docker compose up -d --build
 | `MY_PG_URL` / `MY_PG_SECRET_KEY` | 可选 PostgreSQL Data API 配置；`auto` 下完整配置优先于 KV |
 | `PG_BINDING_ALIAS` | 可选 PG 变量前缀，默认 `MY_PG` |
 | `PG_POSTS_READ` | PostgreSQL 下是否优先读 `posts` 投影；默认 `1`，设为 `0` 回退纯 KV 索引读路径 |
-| `PG_POSTS_LIST` | PostgreSQL 下列表查询是否走 `ddblog_post_list` RPC；默认 `1`，设为 `0` 回退 KV 索引。浏览/点赞排序与置顶文章始终走原路径 |
+| `PG_POSTS_LIST` | PostgreSQL 下列表查询是否走 `ddblog_post_list` RPC；默认 `1`，设为 `0` 回退 KV 索引。浏览/点赞排序走 `ddblog_post_list_by_stat`（0004），置顶文章始终走原路径 |
+| `PG_COMMENTS_READ` / `PG_METAS_READ` / `PG_USERS_READ` | 评论、分类标签、用户列表的投影读开关；默认 `1`，设为 `0` 各自回退 KV 索引。登录链路不受影响 |
 | `STORAGE_TIMING` | 设为 `1` 时在请求日志增加 `storage` 汇总；`LOG_LEVEL=debug` 时默认开启 |
 | `LOG_SINK_URL` / `LOG_SINK_TOKEN` | 可选日志中转（见 `docs/edgeone-logging.md`） |
 
