@@ -1659,6 +1659,33 @@ await test('PostgreSQL KV 绑定实现键值、前缀分页和原子自增契约
   assert.equal(nativeRead.get('deleted'), null);
 });
 
+await test('PostgreSQL posts 关系投影迁移可重复执行并由 EdgeOne 自动迁移目录加载', async () => {
+  const sql = await readFile(
+    new URL('../db/migrations/0002_posts_relation.sql', import.meta.url),
+    'utf8',
+  );
+
+  for (const token of [
+    'CREATE TABLE IF NOT EXISTS public.posts',
+    'idx_posts_type_status_created',
+    'idx_posts_categories_gin',
+    'public.ddblog_post_upsert',
+    'trg_kv_posts_sync',
+    'migration:0002_posts_backfilled',
+  ]) {
+    assert.ok(sql.includes(token), `迁移缺少 ${token}`);
+  }
+
+  // 关系投影阶段不能删除或清空权威 KV，避免破坏备份、会话和未拆实体。
+  assert.ok(!/DROP TABLE\s+public\.kv/i.test(sql), '不能删除 public.kv');
+  assert.ok(!/TRUNCATE\s+public\.kv/i.test(sql), '不能清空 public.kv');
+
+  const edgeone = JSON.parse(
+    await readFile(new URL('../edgeone.json', import.meta.url), 'utf8'),
+  );
+  assert.equal(edgeone.integrations?.postgres?.migrations, 'db/migrations');
+});
+
 await test('异常日期不会生成 Invalid Date 的 ISO 字符串', async () => {
   assert.equal(isoDate('not-a-date'), '');
   assert.equal(isoDate(0), '');

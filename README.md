@@ -147,12 +147,13 @@ docker compose up -d --build
 
 项目提供 PostgreSQL KV 兼容层，适合在 EdgeOne Makers 中测试托管 PostgreSQL：
 
-1. 在 PostgreSQL SQL 控制台执行 `db/migrations/0001_kv.sql`，创建 `kv`、`blobs` 表和 `kv_increment()` 原子自增函数。
-2. 绑定 PostgreSQL 后，确保云函数可读取 `MY_PG_URL` 与 `MY_PG_SECRET_KEY`（密钥只能在服务端使用）。
-3. 重新部署；检测到完整 PG 配置后，数据层会使用 PostgreSQL，后台「存储后端」显示为 `PostgreSQL`。
-4. 从旧 KV/SQLite 迁移时，可先在旧后台导出备份，再在新 PG 实例的后台导入；备份格式仍保持 `5iblog-backup` 不变。
+1. 绑定 PostgreSQL 后，确保云函数可读取 `MY_PG_URL` 与 `MY_PG_SECRET_KEY`（密钥只能在服务端使用）。
+2. 生产部署会通过 `edgeone.json` 的 `integrations.postgres.migrations` 自动按序执行 `db/migrations/` 下的幂等 SQL；预览部署会跳过迁移，也可在 SQL 控制台手动执行同一目录中的脚本。
+3. `0001_kv.sql` 创建 `kv`、`blobs` 表和 `kv_increment()` 原子自增函数；`0002_posts_relation.sql` 创建文章关系投影表 `posts`，由 `kv` 触发器同步并回填历史文章。
+4. 重新部署；检测到完整 PG 配置后，数据层会使用 PostgreSQL，后台「存储后端」显示为 `PostgreSQL`。
+5. 从旧 KV/SQLite 迁移时，可先在旧后台导出备份，再在新 PG 实例的后台导入；备份格式仍保持 `5iblog-backup` 不变。
 
-当前 PG 层先对齐 KV 的 `get/put/delete/list/increment` 契约，业务层和备份恢复无需分叉；后续可在同一库内按文章、评论、分类等热点实体增量拆分为正式关系表。未执行建表脚本或 PG 初始化失败时，Edge 运行时会回退到 `BLOG_KV`。
+当前 `public.kv` 仍是权威文档存储，PG 层对齐 KV 的 `get/put/delete/list/increment` 契约，业务层和备份恢复无需分叉；`posts` 是第一阶段关系投影表，供后续文章列表、筛选和统计查询逐步切读。后续再按评论、分类标签、用户和统计增量拆分。未执行建表脚本或 PG 初始化失败时，Edge 运行时会回退到 `BLOG_KV`。
 
 ### 5. 安装
 

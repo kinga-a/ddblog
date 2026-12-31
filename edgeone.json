@@ -3,6 +3,11 @@
   "outputDirectory": "./public",
   "installCommand": "npm install",
   "nodeVersion": "22.11.0",
+  "integrations": {
+    "postgres": {
+      "migrations": "db/migrations"
+    }
+  },
   "headers": [
     {
       "source": "/*",
