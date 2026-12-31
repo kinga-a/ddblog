@@ -61,11 +61,13 @@ function extractCover(row) {
 }
 
 export class Database {
-  constructor(kv, blob, storageMode = 'kv') {
+  constructor(kv, blob, storageMode = 'kv', options = {}) {
     this.kv = kv;
     this.blob = blob;
     // 存储后端标识：EdgeOne KV、本地 SQLite 或 PostgreSQL KV 兼容层
     this.storageMode = ['sqlite', 'postgres'].includes(storageMode) ? storageMode : 'kv';
+    // PG 关系投影读路径开关；仅影响读取，权威写入和备份格式仍走 KV 文档层。
+    this.postsRelationEnabled = options.postsRelationEnabled !== false;
     this.index = createIndexStore(kv);
   }
 
@@ -346,7 +348,44 @@ export class Database {
   async getContent(cid) {
     return await this.kv.getJSON(`post:${cid}`);
   }
+
+  /** 批量读取正文，保持 cids 顺序；缺失位置返回 null。 */
+  async getContentBatch(cids) {
+    if (!Array.isArray(cids) || cids.length === 0) return [];
+    const keys = cids.map((cid) => `post:${cid}`);
+    const values = await this.kv.getBatch(keys);
+    return keys.map((key) => values.get(key) ?? null);
+  }
+
+  /**
+   * PostgreSQL 文章投影读路径。
+   * 投影表只作为加速副本：未启用、方法不存在、查询异常或查不到时都回退原
+   * idx:posts + KV 文档路径，避免迁移未完成或触发器异常导致前台 404。
+   */
+  async #getContentBySlugFromProjection(slug, type) {
+    if (!this.postsRelationEnabled || this.storageMode !== 'postgres') return null;
+    const binding = this.kv?.binding;
+    if (typeof binding?.findPostDataBySlug !== 'function') return null;
+
+    try {
+      const row = await binding.findPostDataBySlug(slug, type);
+      if (row && row.cid != null) {
+        this.kv.primeJSON?.(`post:${row.cid}`, row);
+        return row;
+      }
+    } catch (error) {
+      console.error(
+        '[db] PostgreSQL posts 投影按 slug 查询失败，回退文章索引:',
+        error?.message || error
+      );
+    }
+    return null;
+  }
+
   async getContentBySlug(slug, type = 'page') {
+    const projected = await this.#getContentBySlugFromProjection(slug, type);
+    if (projected) return projected;
+
     const idx = await this.#loadPostIndex();
     const hit = idx.find((e) => e.slug === slug && e.type === type);
     return hit ? await this.getContent(hit.cid) : null;
@@ -654,9 +693,10 @@ export class Database {
    */
   async listContents(q = {}) {
     const result = await this.listContentsIndex(q);
-    // 兼容旧代码：逐个加载完整内容（仅在确实需要正文时使用）
-    const items = await Promise.all(result.items.map((e) => this.getContent(e.cid)));
-    return { ...result, items: items.filter(Boolean) };
+    // 兼容旧代码：批量加载完整内容（仅在确实需要正文时使用）
+    const items = (await this.getContentBatch(result.items.map((e) => e.cid)))
+      .filter(Boolean);
+    return { ...result, items };
   }
 
   /**
@@ -744,7 +784,7 @@ export class Database {
       (e) => !e.abstract || !('cover' in e) || !('mode' in e) || (e.type === 'attachment' && !('attSize' in e))
     );
     if (missing.length) {
-      const rows = await Promise.all(missing.map((e) => this.getContent(e.cid)));
+      const rows = await this.getContentBatch(missing.map((e) => e.cid));
       rows.forEach((row, i) => {
         if (!missing[i].abstract && !missing[i].hasPassword) {
           missing[i].abstract = plainAbstract(row && row.text, 90);
@@ -1119,7 +1159,10 @@ export class Database {
 }
 
 /** 工厂：从 EdgeOne 请求上下文创建 Database */
-export async function createDatabase(env) {
+export async function createDatabase(inputEnv = {}) {
+  const env = { ...(globalThis.process?.env || {}), ...inputEnv };
   const { kv, blob, driver } = await createStorage(env, { runtime: 'edge' });
-  return new Database(kv, blob, driver);
+  return new Database(kv, blob, driver, {
+    postsRelationEnabled: env.PG_POSTS_READ !== '0',
+  });
 }

@@ -63,6 +63,7 @@ export class PgKvBinding {
   constructor(client, options = {}) {
     this.client = client;
     this.table = options.table || 'kv';
+    this.postsTable = options.postsTable || 'posts';
     this.incrementRpc = options.incrementRpc || 'kv_increment';
   }
 
@@ -116,6 +117,40 @@ export class PgKvBinding {
       }
     }
     return result;
+  }
+
+  /**
+   * 从 posts 关系投影按 cid 读取完整文档。
+   * 投影异常时由上层回退 public.kv，因此这里只负责 Data API 访问与错误包装。
+   */
+  async findPostDataByCid(cid) {
+    const { data, error } = await this.client
+      .from(this.postsTable)
+      .select('data')
+      .eq('cid', Number(cid))
+      .maybeSingle();
+
+    if (error) throwSdkError('posts.findByCid', error);
+    return data?.data ?? null;
+  }
+
+  /**
+   * 按 slug + 内容类型读取最新一篇。旧索引按 created 倒序取首个同 slug 记录，
+   * 关系查询使用 created_sec/cid 排序保持相同选择口径。
+   */
+  async findPostDataBySlug(slug, type = 'post') {
+    const { data, error } = await this.client
+      .from(this.postsTable)
+      .select('data')
+      .eq('slug', String(slug))
+      .eq('type', String(type))
+      .order('created_sec', { ascending: false })
+      .order('cid', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) throwSdkError('posts.findBySlug', error);
+    return data?.data ?? null;
   }
 
   async put(key, value) {

@@ -1691,6 +1691,109 @@ await test('PostgreSQL posts 关系投影迁移可重复执行并由 EdgeOne 自
   assert.equal(edgeone.integrations?.postgres?.migrations, 'db/migrations');
 });
 
+await test('PostgreSQL posts 投影支持按 cid/slug 查询完整文档', async () => {
+  const calls = { table: '', select: '', eq: [], order: [], limit: null };
+  const post = { cid: 9, slug: 'hello', type: 'post', title: 'Hello' };
+  const query = {
+    select(columns) { calls.select = columns; return this; },
+    eq(column, value) { calls.eq.push([column, value]); return this; },
+    order(column, options) { calls.order.push([column, options]); return this; },
+    limit(count) { calls.limit = count; return this; },
+    async maybeSingle() { return { data: { data: post }, error: null }; },
+  };
+  const client = {
+    from(table) { calls.table = table; return query; },
+  };
+
+  const pg = new PgKvBinding(client);
+  assert.deepEqual(await pg.findPostDataBySlug('hello', 'post'), post);
+  assert.equal(calls.table, 'posts');
+  assert.equal(calls.select, 'data');
+  assert.deepEqual(calls.eq, [['slug', 'hello'], ['type', 'post']]);
+  assert.equal(calls.limit, 1);
+  assert.deepEqual(calls.order[0], ['created_sec', { ascending: false }]);
+
+  const cidQuery = {
+    select() { return this; },
+    eq() { return this; },
+    async maybeSingle() { return { data: { data: { cid: 3 } }, error: null }; },
+  };
+  const cidPg = new PgKvBinding({ from: () => cidQuery });
+  assert.deepEqual(await cidPg.findPostDataByCid(3), { cid: 3 });
+
+  const failingPg = new PgKvBinding({
+    from: () => ({
+      select() { return this; },
+      eq() { return this; },
+      order() { return this; },
+      limit() { return this; },
+      async maybeSingle() { return { data: null, error: { message: 'column missing' } }; },
+    }),
+  });
+  await assert.rejects(
+    failingPg.findPostDataBySlug('x'),
+    /posts\.findBySlug 失败：column missing/,
+  );
+});
+
+await test('Database 优先使用 posts 投影并预热请求缓存，异常时回退 KV 索引', async () => {
+  const post = { cid: 77, slug: 'projected', type: 'post', title: 'Projected' };
+  const projectionCalls = [];
+  const binding = {
+    async findPostDataBySlug(slug, type) {
+      projectionCalls.push([slug, type]);
+      return post;
+    },
+    async get() { throw new Error('投影命中并预热后不应再读 KV'); },
+    async list() { throw new Error('投影命中后不应加载 idx:posts'); },
+  };
+  const kv = new KV(binding);
+  const db = new Database(kv, {}, 'postgres');
+
+  assert.equal(await db.getContentBySlug('projected', 'post'), post);
+  assert.deepEqual(projectionCalls, [['projected', 'post']]);
+  assert.equal(await db.getContent(77), post);
+
+  // 投影查询报错时不能让详情页 404，应回退原有索引 + KV 文档路径。
+  const fallbackKV = new KV(new MockKV());
+  const fallbackDB = new Database(fallbackKV, {}, 'postgres');
+  const row = await fallbackDB.createContent({
+    title: 'Fallback',
+    slug: 'fallback-slug',
+    type: 'post',
+    status: 'publish',
+    text: '正文',
+  });
+  fallbackKV.binding.findPostDataBySlug = async () => {
+    throw new Error('projection unavailable');
+  };
+  assert.deepEqual(
+    await fallbackDB.getContentBySlug('fallback-slug', 'post'),
+    row,
+  );
+
+  // 显式关闭后不调用投影方法。
+  let projectionUsedWhenDisabled = false;
+  fallbackDB.postsRelationEnabled = false;
+  fallbackKV.binding.findPostDataBySlug = async () => {
+    projectionUsedWhenDisabled = true;
+    return null;
+  };
+  await fallbackDB.getContentBySlug('fallback-slug', 'post');
+  assert.equal(projectionUsedWhenDisabled, false);
+
+  // 批量正文读取保持 cid 顺序，缺失位置为 null。
+  const batchKV = new KV(new MockKV());
+  await batchKV.putJSON('post:1', { cid: 1 });
+  await batchKV.putJSON('post:3', { cid: 3 });
+  const batchDB = new Database(batchKV, {}, 'kv');
+  assert.deepEqual(await batchDB.getContentBatch([1, 2, 3]), [
+    { cid: 1 },
+    null,
+    { cid: 3 },
+  ]);
+});
+
 await test('存储工厂：显式驱动、自动识别和失败回退规则明确', async () => {
   assert.equal(normalizeDriver('PG'), 'postgres');
   assert.equal(normalizeDriver('postgresql'), 'postgres');

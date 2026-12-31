@@ -71,6 +71,14 @@ export class KV {
   async getJSON(key) {
     return await this.get(key, 'json');
   }
+
+  /** 用关系表查询结果预热 KV 请求缓存，避免随后按 cid 再发起一次文档读取。 */
+  primeJSON(key, value) {
+    if (value === undefined) return;
+    this._memo.set(`json:${key}`, Promise.resolve(value));
+    this._memo.set(`text:${key}`, Promise.resolve(JSON.stringify(value)));
+  }
+
   async put(key, value) {
     await this.binding.put(key, value);
     this._memo.set(`text:${key}`, Promise.resolve(value));

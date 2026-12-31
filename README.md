@@ -99,6 +99,7 @@ docker compose up -d --build
 | `STORAGE_DRIVER` | `auto` | 可选 `auto`、`postgres`、`kv`、`sqlite`。本地 `auto` 检测到完整 PG 配置时用 PostgreSQL，否则用 SQLite；显式指定驱动时缺配置会直接报错 |
 | `STORAGE_FALLBACK` | 自动 | Edge `auto` 模式下 PG 初始化失败默认回退 KV；设为 `0` 关闭回退。其他模式设为 `1` 可显式允许回退 |
 | `MY_PG_URL` / `MY_PG_SECRET_KEY` | 空 | EdgeOne Makers PostgreSQL Data API 地址与服务端密钥；也支持 `PG_BINDING_ALIAS` 指定其他前缀 |
+| `PG_POSTS_READ` | `1` | PG 模式下是否优先使用 `posts` 投影查询；设为 `0` 可关闭 |
 | `MAX_BODY_BYTES` | `26214400`（25 MB） | 单请求体上限 |
 | `MAX_UPLOAD_BYTES` | 本地 20 MB / 平台 950 KB | 单附件上限 |
 | `COMMENT_RATE_LIMIT` | `5` | 评论频率上限（1–100） |
@@ -154,7 +155,7 @@ docker compose up -d --build
 4. 重新部署；`STORAGE_DRIVER=auto` 且检测到完整 PG 配置时会使用 PostgreSQL，后台「存储后端」显示为 `PostgreSQL`。也可显式设置 `STORAGE_DRIVER=postgres`，此时缺少配置或初始化失败会直接报错，不会静默切到 KV。
 5. 从旧 KV/SQLite 迁移时，可先在旧后台导出备份，再在新 PG 实例的后台导入；备份格式仍保持 `5iblog-backup` 不变。
 
-当前 `public.kv` 仍是权威文档存储，统一存储工厂负责选择 PostgreSQL、Edge KV 或 SQLite 驱动，PG/SQLite/KV 均对齐同一套 `get/put/delete/list/increment` 文档契约，业务层和备份恢复无需分叉；`posts` 是第一阶段关系投影表，供后续文章列表、筛选和统计查询逐步切读。后续再按评论、分类标签、用户和统计增量拆分。Edge `auto` 模式下若 PG 初始化失败且存在 `BLOG_KV`，默认回退 KV；设置 `STORAGE_FALLBACK=0` 可关闭该兜底。
+当前 `public.kv` 仍是权威文档存储，统一存储工厂负责选择 PostgreSQL、Edge KV 或 SQLite 驱动，PG/SQLite/KV 均对齐同一套 `get/put/delete/list/increment` 文档契约，业务层和备份恢复无需分叉。`posts` 是第一阶段关系投影表：文章/页面按 slug 查询会优先使用 `(slug, type)` 投影索引并预热请求缓存，投影缺失或查询异常时自动回退 `idx:posts` 与 KV 文档；设置 `PG_POSTS_READ=0` 可关闭投影读路径。文章列表筛选、统计以及评论、分类标签、用户等实体仍按增量顺序继续拆分。Edge `auto` 模式下若 PG 初始化失败且存在 `BLOG_KV`，默认回退 KV；设置 `STORAGE_FALLBACK=0` 可关闭该兜底。
 
 ### 5. 安装
 
@@ -175,6 +176,7 @@ docker compose up -d --build
 | `STORAGE_FALLBACK` | Edge `auto` 下 PG 失败默认回退 KV；设为 `0` 关闭，其他模式设为 `1` 显式允许 |
 | `MY_PG_URL` / `MY_PG_SECRET_KEY` | 可选 PostgreSQL Data API 配置；`auto` 下完整配置优先于 KV |
 | `PG_BINDING_ALIAS` | 可选 PG 变量前缀，默认 `MY_PG` |
+| `PG_POSTS_READ` | PostgreSQL 下是否优先读 `posts` 投影；默认 `1`，设为 `0` 回退纯 KV 索引读路径 |
 | `LOG_SINK_URL` / `LOG_SINK_TOKEN` | 可选日志中转（见 `docs/edgeone-logging.md`） |
 
 > EdgeOne Functions CPU 为 200ms。密码哈希默认已降到 **100k** 次 PBKDF2，适配边缘限制；本地可设 `PASSWORD_ITERATIONS=600000` 提高强度。
