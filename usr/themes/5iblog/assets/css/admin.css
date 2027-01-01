@@ -1746,9 +1746,36 @@ body.ui-modal-open { overflow: hidden; }
 @media (max-width: 760px) {
   .backup-sched-grid { grid-template-columns: 1fr; }
 }
-/* 时间用原生 time 控件：填满栅格单元，时钟图标弱化处理 */
-.backup-sched-grid input, .backup-sched-grid select { max-width: none; }
-.backup-sched-grid input[type="time"] { cursor: pointer; }
+/* 时间用原生 time 控件：填满栅格单元，时钟图标弱化处理。
+   iOS Safari 会给日期/时间控件保留 min-content 最小宽度，栅格内需要显式允许收缩，
+   否则窄屏可能顶出面板边界。 */
+.backup-sched-grid .item { min-width: 0; }
+.backup-sched-grid input,
+.backup-sched-grid select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.backup-sched-grid input[type="time"] {
+  /* iOS 原生 time 控件会保留内置最小宽度并按 content-box 计算；
+     仅设置 width/min-width 仍可能溢出，需要关闭原生外观后统一盒模型。 */
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+.backup-sched-grid input[type="time"]::-webkit-datetime-edit,
+.backup-sched-grid input[type="time"]::-webkit-date-and-time-value {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  text-align: left;
+}
 .backup-sched-grid input[type="time"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
   opacity: .55;
