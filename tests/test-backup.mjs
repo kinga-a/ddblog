@@ -34,6 +34,7 @@ import {
   normalizeConfig,
   safeFileName,
   davUrl,
+  directoryUrl,
   parsePropfind,
   ensureDir,
   listBackups,
@@ -252,6 +253,26 @@ test('WebDAV 配置校验与 URL 拼接', () => {
   // 安全回归：本机/云元数据地址必须被拒绝（SSRF）
   assert.throws(() => normalizeConfig({ url: 'http://127.0.0.1:8080' }), /不允许指向/);
   assert.throws(() => normalizeConfig({ url: 'http://169.254.169.254/latest' }), /不允许指向/);
+});
+
+test('directoryUrl 合并旧目录，且迁移到完整 URL 后文件路径不变', () => {
+  const oldCfg = normalizeConfig({
+    url: 'https://dav.example.com/dav/',
+    dir: '/backups/5iblog/',
+  });
+  assert.equal(directoryUrl(oldCfg), 'https://dav.example.com/dav/backups/5iblog');
+
+  // dir 已为空（新表单保存后）时直接返回去掉尾斜杠的地址
+  assert.equal(
+    directoryUrl(normalizeConfig({ url: 'https://h.test/dav/eo/xs/', dir: '' })),
+    'https://h.test/dav/eo/xs'
+  );
+  assert.equal(directoryUrl(null), '');
+
+  // 关键兼容：合并后的完整 URL 作为新地址、dir 清空，拼出的文件地址与旧配置一致
+  const migrated = normalizeConfig({ url: directoryUrl(oldCfg), dir: '' });
+  assert.equal(migrated.dir, '');
+  assert.equal(davUrl(migrated, 'a.json'), davUrl(oldCfg, 'a.json'));
 });
 
 test('PROPFIND 解析：只取 .json 文件，跳过目录，按名称倒序', () => {

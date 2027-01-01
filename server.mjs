@@ -59,11 +59,19 @@ try {
 let onRequest;
 let Database;
 let KV;
+let createBackupScheduler;
+let internalSchedulerEnabled;
 try {
-  [{ default: onRequest }, { Database }, { KV }] = await Promise.all([
+  [
+    { default: onRequest },
+    { Database },
+    { KV },
+    { createBackupScheduler, internalSchedulerEnabled },
+  ] = await Promise.all([
     import('./src/main.js'),
     import('./src/db.js'),
     import('./src/storage/kv.js'),
+    import('./src/backup-scheduler.js'),
   ]);
 } catch (e) {
   if (/Cannot find package|ERR_MODULE_NOT_FOUND/.test(String(e?.message || ''))) {
@@ -265,19 +273,60 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+let backupScheduler = null;
+
+/**
+ * 本地长驻进程内置备份调度：每 60s 唤醒一次，是否真备份由服务端周期/退避/锁决定。
+ * 仅在明确“未安装”时不启动；状态读取异常也启动，runner 会安静跳过未配置场景。
+ */
+function startInternalBackupScheduler() {
+  if (backupScheduler) return backupScheduler;
+  if (!internalSchedulerEnabled(process.env)) {
+    console.log('Backup   内置自动备份调度已关闭（BACKUP_INTERNAL_SCHEDULER=off）');
+    return null;
+  }
+
+  const fallbackUrl = `http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`;
+  backupScheduler = createBackupScheduler({
+    dbFactory: () => createDatabase(),
+    env: process.env,
+    resolveMeta: async (db) => {
+      let options = {};
+      try {
+        options = await db.getOptions();
+      } catch { /* 站点选项读取失败时使用默认 meta，不影响调度 */ }
+      return {
+        title: options.title || '',
+        description: options.description || '',
+        primaryUrl: process.env.SITE_URL || process.env.PRIMARY_URL || fallbackUrl,
+      };
+    },
+  });
+  backupScheduler.start();
+  console.log('Backup   内置自动备份调度已启用（每 60s 检查；BACKUP_INTERNAL_SCHEDULER=off 可关闭）');
+  return backupScheduler;
+}
+
 server.listen(PORT, HOST, () => {
-  const installed = store.binding.get('opt:installed');
-  installed
-    .then((v) => (v ? '已安装' : '未安装，首次访问将进入 /install'))
-    .catch(() => '状态未知')
-    .then((state) => {
-      console.log(`SQLite   ${DB_PATH}`);
-      console.log(`本地服务 http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}  (${state})`);
-    });
+  void (async () => {
+    let state = '状态未知';
+    /** @type {boolean|null} */
+    let installed = null;
+    try {
+      installed = Boolean(await store.binding.get('opt:installed'));
+      state = installed ? '已安装' : '未安装，首次访问将进入 /install';
+    } catch { /* 保留“状态未知” */ }
+
+    console.log(`SQLite   ${DB_PATH}`);
+    console.log(`本地服务 http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}  (${state})`);
+
+    if (installed !== false) startInternalBackupScheduler();
+  })();
 });
 
 function shutdown(signal) {
   console.log(`\n收到 ${signal}，正在关闭…`);
+  backupScheduler?.stop();
   server.close(() => {
     store.close();
     process.exit(0);

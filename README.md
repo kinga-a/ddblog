@@ -3,7 +3,7 @@
 > 运行在腾讯 EdgeOne Makers（Edge Functions + KV + Blob）上的博客系统，同一份代码也支持本地 Node + SQLite 部署。
 
 [![EdgeOne](https://img.shields.io/badge/EdgeOne-边缘函数%20%2B%20KV%20%2B%20Blob-0052d9)](https://edgeone.ai)
-![version](https://img.shields.io/badge/version-1.10.0-5b6ee1)
+![version](https://img.shields.io/badge/version-1.11.0-5b6ee1)
 ![node](https://img.shields.io/badge/node-%3E%3D22.5-339933)
 
 包含安装向导、后台管理、5iblog 主题、评论、天气、附件、消息通知、备份恢复、TOTP、MCP 接口与索引维护。
@@ -20,7 +20,7 @@
 - **安全**：PBKDF2 密码哈希、TOTP、登录失败 3 次后 SVG 验证码、会话版本吊销、登录/评论限流、评论蜜罐、CSP 报告
 - **MCP**：24 个工具，支持文章/分类/标签/评论/站点/媒体/回收站/索引修复
 - **消息通知**：内容与评论、安全与登录、备份三类共 14 个事件（应急密码重置、备份失败/恢复默认开启），支持通用 Webhook 与 Bark
-- **备份恢复**：AES-256-GCM 加密、gzip 压缩、凭据脱敏、失败回滚、WebDAV、自动备份（外部 Cron 唤醒）
+- **备份恢复**：AES-256-GCM 加密、gzip 压缩、凭据脱敏、失败回滚、WebDAV、自动备份（本地进程内置调度，云端可用外部 Cron 唤醒）
 - **维护入口**：后台一键重建文章索引，清理幽灵条目
 - **插件系统**：JS 钩子与 `/action/<name>` 自定义路由
 
@@ -109,6 +109,8 @@ docker compose up -d --build
 | `INSTALL_TOKEN` | 空 | 非空时安装接口要求 `x-install-token` |
 | `CAPTCHA_SECRET` | 空 | 登录验证码 HMAC 密钥；未设置时用 KV 自动生成（建议配置 32+ 位） |
 | `INTERNAL_CRON_TOKEN` | 空 | 非空时启用 `POST /internal/backup` 自动备份检查接口 |
+| `BACKUP_INTERNAL_SCHEDULER` | `on` | 本地长驻进程内置备份调度，每 60s 自检；设为 `off/0/false/no` 关闭 |
+| `SITE_URL` | 空 | 站点对外根地址（如 `https://blog.example.com`），供内置调度生成备份元信息/通知链接；缺省用本机地址 |
 | `BACKUP_CREDENTIAL_SECRET` | 空 | WebDAV 密码/备份密码静态加密根密钥；未设置时按明文保存 |
 
 > frp TCP 模式下所有访客 IP 都是 `127.0.0.1`，开启 `ADMIN_ALLOW_IPS` 前必须改用反代或 PROXY protocol。
@@ -324,11 +326,30 @@ curl -X POST https://你的域名/mcp \
 
 后台 → 备份恢复 → WebDAV 备份卡片内开启「自动备份」，默认 **每天 03:30（站点时区，默认北京时间 +8）**、保留 **30** 份，支持每天 / 每周 / 每月（1–28 日）/ 间隔小时四种频率。
 
-自动备份由**外部定时器唤醒 + 服务端周期判断**组成，无需打开浏览器：
+**WebDAV 地址直接填写到备份文件夹的完整 URL**（例如 `https://dav.example.com/remote.php/dav/files/user/backups/5iblog`），备份文件就放在该目录，不再单独填写“远程目录”；该目录需事先在网盘创建。旧版本保存过的主机地址 + 子目录会在打开设置时自动拼接回完整地址，保存后平滑合并，历史备份路径不变（底层仍兼容 `dir` 字段与旧调用）。
+
+自动备份的“是否到期、失败退避、并发锁、通知”都在服务端判断，区别只在由谁定时唤醒。
+
+#### 本地 / 容器长驻部署：内置调度（默认开启）
+
+用 `npm start`（或 `node server.mjs`、pm2、systemd、Docker 常驻）运行时，进程启动后每 **60 秒**自检一次，**无需再配置系统 Cron 或 `INTERNAL_CRON_TOKEN`**：
+
+1. 后台保存 WebDAV 配置并开启自动备份即可；启动日志会打印 `内置自动备份调度已启用`。
+2. 如需关闭，设置环境变量 `BACKUP_INTERNAL_SCHEDULER=off`（`0/false/no/disabled` 同义）。
+3. 可选 `SITE_URL=https://你的域名`，让备份元信息与通知链接使用对外地址；缺省回退为 `http://127.0.0.1:端口`。
+
+行为边界：
+
+- 进程在计划时间未运行（关机、重启、容器停止）期间不会备份；恢复后会补最近一个到期点，但不会回溯补齐历史上的每一天。需要 7×24 不遗漏，可用系统定时任务或下方外部 Cron 兜底——它们与内置调度共用同一把持久化锁，不会重复上传。
+- 内置调度只挂在长驻 Node 入口 `server.mjs`；EdgeOne / Serverless 实例可能被平台冻结，云端请使用外部 Cron。
+
+#### EdgeOne / Serverless / 外部定时器
+
+云端部署，或希望由外部定时器统一唤醒时，使用 `POST /internal/backup`：
 
 1. 环境变量设置 `INTERNAL_CRON_TOKEN`（建议 `openssl rand -hex 32`），重新部署生效
 2. 后台保存 WebDAV 配置并开启自动备份
-3. 任选一个免费外部定时器（腾讯云函数定时触发、cron-job.org、NAS crontab 等）按下表调用：
+3. 任选一个外部定时器（腾讯云函数定时触发、cron-job.org、NAS/系统 crontab 等）按下表调用：
 
 | 项 | 值 |
 |---|---|
@@ -349,7 +370,7 @@ curl -X POST https://你的域名/mcp \
 行为细节：
 
 - 同一计划时间成功后不重复执行；当天把时间**改晚**会按新时间补跑，改早不重复
-- 手动「立即备份」与 Cron 共用同一把持久化锁（TTL 5 分钟）与同一份运行状态，后台可见上次结果 / 失败原因 / 下次计划
+- 手动「立即备份」、内置调度与外部 Cron 共用同一把持久化锁（TTL 5 分钟）与同一份运行状态，后台可见上次结果 / 失败原因 / 下次计划
 - 文件名带随机后缀（`5iblog-YYYYMMDD-HHMMSS-xxxxxxxx.json`），同秒并发不互相覆盖
 - 自动清理**只删除本程序生成的备份文件**，目录里其它 JSON 不受影响；清理失败不影响备份结果
 - 配置 `BACKUP_CREDENTIAL_SECRET` 后，WebDAV 密码与备份密码以 `enc:v1` AES-256-GCM 密文存入 KV；旧明文配置继续可读，下次保存自动升级为密文
@@ -444,7 +465,7 @@ curl -X POST https://你的域名/mcp \
 
 ## 版本与发布
 
-当前版本 **1.10.0**。
+当前版本 **1.11.0**。
 
 ```bash
 npm run release -- --note "本次改动"

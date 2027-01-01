@@ -1739,6 +1739,11 @@ body.ui-modal-open { overflow: hidden; }
 .backup-auto-panel .item > label { display: block; }
 /* 两个开关固定一排两列（手机 PC 一致） */
 .backup-switch-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+/* 移除远程目录后：保留份数收窄、备份密码占满剩余；窄屏堆叠为整行 */
+.backup-keep-row .backup-keep-item { flex: 0 1 220px; }
+@media (max-width: 760px) {
+  .backup-keep-row .backup-keep-item { flex: 1 1 100%; }
+}
 /* 频率/时间/联动字段一排三个，窄屏收单列 */
 .backup-sched-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
 @media (max-width: 760px) {

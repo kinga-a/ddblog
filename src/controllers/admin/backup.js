@@ -5,7 +5,7 @@ import { json, redirect, flashNotice, html, MSG, onOffSelect } from './shared.js
 import { exportBackup, importBackup, isBackupKey, backupFileName } from '../../backup.js';
 import { gzipBytes, gunzipBytes, isGzip } from '../../backup-gzip.js';
 import { encryptBackup, decryptBackup, isEncryptedBackup } from '../../backup-crypto.js';
-import { normalizeConfig, listBackups, getBackup, deleteBackup, testConnection } from '../../webdav.js';
+import { normalizeConfig, listBackups, getBackup, deleteBackup, testConnection, directoryUrl } from '../../webdav.js';
 import { loadBackupSettings, runWebdavBackup, STATE_OPTION } from '../../backup-runner.js';
 import { normalizeSchedule, nextRunAt, formatInTz } from '../../backup-schedule.js';
 import { credentialSecret, encryptSecret } from '../../backup-secrets.js';
@@ -259,18 +259,18 @@ export async function backupPage(ctx) {
 
   <div class="card">
     <h3 class="card__title">WebDAV 备份</h3>
-    <p class="card__intro">支持 Nextcloud、坚果云、群晖、Alist 等 WebDAV 服务，备份以 JSON 文件存放在指定目录，可选用备份密码加密。开启自动备份后由外部定时器唤醒执行，无需打开浏览器。</p>
+    <p class="card__intro">支持 Nextcloud、坚果云、群晖、Alist 等 WebDAV 服务，备份以 JSON 文件存放在 WebDAV 地址对应的目录，可选用备份密码加密。本地长驻部署默认按计划自动执行，云端可用外部定时器唤醒。</p>
     ${settings && settings.secretError ? `<div class="msg err">${esc(settings.secretError)}</div>` : ''}
     ${autoBackupStatus(autoState, schedule, tzOffset)}
     <form method="post" action="/admin/backup">
       <div class="row">
-        <div class="item"><label>WebDAV 地址</label><input type="url" name="url" value="${esc(cfg ? cfg.url : '')}" placeholder="https://dav.example.com/remote.php/dav/files/user" required></div>
+        <div class="item"><label>WebDAV 地址（含备份目录）</label><input type="url" name="url" value="${esc(cfg ? directoryUrl(cfg) : '')}" placeholder="https://dav.example.com/remote.php/dav/files/user/backups/5iblog" required></div>
         <div class="item"><label>用户名</label><input type="text" name="username" value="${esc(cfg ? cfg.username : '')}" autocomplete="username"></div>
         <div class="item"><label>密码 / 应用密码</label><input type="password" name="password" value="" placeholder="${settings && settings.hasPassword ? '已保存，留空保持不变' : '输入密码'}" autocomplete="current-password"></div>
       </div>
-      <div class="row">
-        <div class="item"><label>远程目录</label><input type="text" name="dir" value="${esc(cfg ? cfg.dir : 'backups/5iblog')}" placeholder="backups/5iblog"></div>
-        <div class="item"><label>保留份数</label><input type="number" name="keep" min="1" max="50" value="${cfg ? cfg.keep : 30}"></div>
+      <p class="hint">直接填写到备份文件夹的完整地址（该目录需已在网盘创建），备份文件会放在此目录；不再单独设置远程子目录。</p>
+      <div class="row backup-keep-row">
+        <div class="item backup-keep-item"><label>保留份数</label><input type="number" name="keep" min="1" max="50" value="${cfg ? cfg.keep : 30}"></div>
         <div class="item"><label>备份加密密码（可选）</label><input type="password" name="backupPassword" value="" autocomplete="new-password" placeholder="${settings && settings.hasBackupPassword ? '已保存，留空保持不变' : '留空则保存明文备份'}"></div>
       </div>
       <h4 class="card__subtitle">自动备份</h4>

@@ -68,6 +68,16 @@ export function davUrl(cfg, name = '') {
   return `${cfg.url}/${path}${name ? '' : '/'}`;
 }
 
+/**
+ * 备份目录的完整 URL（不带尾斜杠）。
+ * 后台已不再单独暴露“远程目录”，渲染旧配置时用它把 url + dir 合并回填到地址框，
+ * 用户保存后 dir 清空、完整路径落在 url，访问路径保持不变。
+ */
+export function directoryUrl(cfg) {
+  if (!cfg) return '';
+  return davUrl({ url: cfg.url || '', dir: cfg.dir || '' }, '').replace(/\/+$/, '');
+}
+
 /** MKCOL 用的相对地址（相对站点根，不含 cfg.dir） */
 function collectionUrl(cfg, relPath) {
   const segments = String(relPath || '').split('/').filter(Boolean);
