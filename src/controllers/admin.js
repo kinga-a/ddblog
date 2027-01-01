@@ -304,6 +304,7 @@ async function dashboard(ctx) {
   const isSqlite = ctx.db.storageMode === 'sqlite';
   const overview = `<dl class="dash-overview">
       <div><dt>站点主题</dt><dd>5iblog</dd></div>
+      <div><dt>程序版本</dt><dd>v${CONFIG.VERSION}</dd></div>
       <div><dt>建站时长</dt><dd>${runDays} 天</dd></div>
       <div><dt>两步验证</dt><dd>${user.totpEnabled ? '<span class="badge green">已开启</span>' : '<span class="badge yellow">未开启</span>'}</dd></div>
       <div><dt>MCP 服务</dt><dd>${mcpEnabledCount ? `<span class="badge green">${mcpEnabledCount} 个已开启</span>` : '<span class="badge yellow">未开启</span>'}</dd></div>
@@ -376,13 +377,13 @@ async function dashboard(ctx) {
       </div>
     </div>
 
-    <div class="dash-col-7">
+    <div class="dash-col-6">
       <div class="card dash-card">
         <div class="dash-card__head"><h3>最新评论</h3><a class="dash-more" href="/admin/comments">全部 →</a></div>
         ${recentComments.items.length ? `<ul class="dash-list">${recentComments.items.map(commentRow).join('')}</ul>` : empty('还没有评论。')}
       </div>
     </div>
-    <div class="dash-col-5">
+    <div class="dash-col-6">
       <div class="card dash-card">
         <div class="dash-card__head"><h3>分类分布</h3><a class="dash-more" href="/admin/metas">管理 →</a></div>
         ${cats.length ? `<div class="dash-bars">${catBars}</div>` : empty('还没有分类。')}

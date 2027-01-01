@@ -304,8 +304,8 @@ h2 {
 .brand__mark {
   position: relative;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 40px;
+  height: 40px;
   overflow: hidden;
   border-radius: 8px;
   background: var(--surface-3);
@@ -313,13 +313,6 @@ h2 {
 }
 .brand__mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .brand__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side .brand small {
-  font-size: 12px;
-  font-weight: 450;
-  color: var(--ink-3);
-  letter-spacing: .02em;
-  font-variant-numeric: tabular-nums;
-}
 
 .side a {
   position: relative;
@@ -2037,10 +2030,10 @@ body.ui-modal-open { overflow: hidden; }
 .admin-theme-toggle:hover { color: var(--accent-ink); border-color: var(--accent-line); background: var(--surface-2); }
 .admin-theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (min-width: 1081px) {
-  /* PC：固定在侧栏右上角，与品牌头像行垂直居中、与侧栏右内边距对齐。
-     侧栏 margin 12、border 1、padding 12、宽 var(--side-w)，按钮 40×40。 */
+  /* PC：固定在侧栏右上角，与 40px 品牌头像垂直居中、与侧栏右内边距对齐。
+     侧栏 margin 12、border 1、padding-top 16、brand padding-top 2，宽 var(--side-w)，按钮 40×40。 */
   .admin-theme-toggle {
-    top: calc(12px + 1px + 12px);
+    top: calc(12px + 1px + 16px + 2px);
     left: calc(12px + var(--side-w) - 1px - 12px - 40px);
     right: auto;
   }
@@ -2188,7 +2181,6 @@ body.auth {
   .side .brand::before { content: none; }
   .side .brand__line { justify-content: center; }
   .side .brand__mark { margin: 0; }
-  .side .brand small { display: none; }
 
   .side a { justify-content: center; padding: 10px 0; font-size: 0; gap: 0; }
   .side a i { width: auto; margin: 0; font-size: 16px; }
@@ -2256,7 +2248,6 @@ body.auth {
   .side.is-open { transform: none; visibility: visible; }
   .side .brand { flex-direction: column; align-items: flex-start; padding: 2px 8px 14px; font-size: 15px; gap: 3px; }
   .side .brand__line { justify-content: flex-start; }
-  .side .brand small { display: block; }
   .side a { justify-content: flex-start; padding: 9px 10px; font-size: 13.5px; }
   .side a i { width: 22px; margin-right: 8px; font-size: 14px; }
 
@@ -3947,6 +3938,10 @@ td.col-actions {
     flex-direction: column-reverse;
     align-items: stretch;
     width: 100%;
+  }
+  /* 多按钮组保持 DOM 顺序（如 WebDAV：测试连接 → 立即备份 → 保存配置），不做主按钮置顶反转 */
+  .form-actions__btns.form-actions__btns--natural {
+    flex-direction: column;
   }
   .form-actions .btn,
   .form-actions--start .btn,

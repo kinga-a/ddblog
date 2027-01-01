@@ -314,7 +314,7 @@ export async function backupPage(ctx) {
       </div>
       <div class="form-actions form-actions--split">
         <span class="form-actions__lead">${cfg ? '' : '先保存配置，才能一键备份或从 WebDAV 恢复。'}</span>
-        <div class="form-actions__btns">
+        <div class="form-actions__btns form-actions__btns--natural">
           <button class="btn" type="submit" name="op" value="webdav-test">测试连接</button>
           <button class="btn" type="submit" name="op" value="webdav-put" ${cfg ? '' : 'disabled'}>立即备份到 WebDAV</button>
           <button class="btn primary" type="submit" name="op" value="webdav-save"><i class="fa fa-check" aria-hidden="true"></i>保存配置</button>
