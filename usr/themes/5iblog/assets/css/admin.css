@@ -504,7 +504,7 @@ label {
 /* 输入框字号：桌面 14px 精致优先；触屏（iPhone/iPad 等粗指针）与窄屏一律 16px，
    iOS Safari 只对 <16px 的输入框聚焦放大，16px 即临界值，见文件末尾的媒体查询。 */
 input[type="text"], input[type="password"], input[type="email"],
-input[type="number"], input[type="url"], input[type="date"],
+input[type="number"], input[type="url"], input[type="date"], input[type="time"],
 input[type="file"], select, textarea {
   width: 100%;
   max-width: 520px;
@@ -525,7 +525,7 @@ input:hover, select:hover, textarea:hover { border-color: var(--ink-4); }
 input:focus, select:focus, textarea:focus,
 input[type="text"]:focus, input[type="password"]:focus, input[type="email"]:focus,
 input[type="number"]:focus, input[type="url"]:focus, input[type="date"]:focus,
-input[type="file"]:focus {
+input[type="time"]:focus, input[type="file"]:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent) 20%, transparent);
@@ -1744,9 +1744,15 @@ body.ui-modal-open { overflow: hidden; }
 @media (max-width: 760px) {
   .backup-sched-grid { grid-template-columns: 1fr; }
 }
-.time-picker { display: flex; align-items: center; gap: 6px; }
-.time-picker select { flex: 1; min-width: 0; }
-.time-picker__sep { color: var(--ink-3); font-weight: 650; }
+/* 时间用原生 time 控件：填满栅格单元，时钟图标弱化处理 */
+.backup-sched-grid input, .backup-sched-grid select { max-width: none; }
+.backup-sched-grid input[type="time"] { cursor: pointer; }
+.backup-sched-grid input[type="time"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: .55;
+  transition: opacity var(--t) var(--ease);
+}
+.backup-sched-grid input[type="time"]:hover::-webkit-calendar-picker-indicator { opacity: .9; }
 .backup-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -2387,7 +2393,7 @@ body.auth {
    用 pointer: coarse 圈定手机/平板（含大屏 iPad 的桌面宽度），鼠标环境不受影响。 */
 @media (pointer: coarse) {
   input[type="text"], input[type="password"], input[type="email"],
-  input[type="number"], input[type="url"], input[type="date"],
+  input[type="number"], input[type="url"], input[type="date"], input[type="time"],
   input[type="file"], select, textarea,
   .md-textarea, .code-area, input.meta-input,
   .backup-files select, .home-module__head select {
@@ -2396,7 +2402,7 @@ body.auth {
 }
 @media (max-width: 760px) {
   input[type="text"], input[type="password"], input[type="email"],
-  input[type="number"], input[type="url"], input[type="date"],
+  input[type="number"], input[type="url"], input[type="date"], input[type="time"],
   input[type="file"], select, textarea,
   .md-textarea, .code-area, input.meta-input {
     font-size: 16px;

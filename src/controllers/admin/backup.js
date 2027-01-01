@@ -47,16 +47,7 @@ export async function backupPage(ctx) {
     const hidden = k === 'time' ? f === 'interval' : k === 'weekday' ? f !== 'weekly' : k === 'monthDay' ? f !== 'monthly' : f !== 'interval';
     return hidden ? ' style="display:none"' : '';
   };
-  // 时间用小时/分钟两个下拉拼接，避免原生 time 控件的时钟按钮破坏风格
-  const [th, tm] = String(schedule.time).split(':');
-  const hourOpts = Array.from({ length: 24 }, (_, i) => {
-    const v = String(i).padStart(2, '0');
-    return `<option value="${v}" ${v === th ? 'selected' : ''}>${v}</option>`;
-  }).join('');
-  const minOpts = Array.from({ length: 60 }, (_, i) => {
-    const v = String(i).padStart(2, '0');
-    return `<option value="${v}" ${v === tm ? 'selected' : ''}>${v}</option>`;
-  }).join('');
+  // 时间用原生 time 控件：单框显示 HH:MM + 时钟图标，点开是时/分两列滚动选择
   const autoState = (await db.getOption(STATE_OPTION)) || {};
   const allKeys = await db.kv.listKeys();
   const keyCount = allKeys.filter(isBackupKey).length;
@@ -295,12 +286,7 @@ export async function backupPage(ctx) {
             <option value="interval" ${schedule.frequency === 'interval' ? 'selected' : ''}>间隔小时</option>
           </select></div>
           <div class="item" data-sched-field="time"${schedHide('time')}><label>时间（站点时区 UTC${tzOffset >= 0 ? '+' : ''}${tzOffset}）</label>
-            <div class="time-picker">
-              <select name="timeHour" aria-label="小时">${hourOpts}</select>
-              <span class="time-picker__sep" aria-hidden="true">:</span>
-              <select name="timeMinute" aria-label="分钟">${minOpts}</select>
-              <input type="hidden" name="time" value="${esc(schedule.time)}">
-            </div>
+            <input type="time" name="time" value="${esc(schedule.time)}" aria-label="备份时间">
           </div>
           <div class="item" data-sched-field="weekday"${schedHide('weekday')}><label>周几</label><select name="weekday">
             ${[1, 2, 3, 4, 5, 6, 7].map((d) => `<option value="${d}" ${schedule.weekday === d ? 'selected' : ''}>周${'一二三四五六日'[d - 1]}</option>`).join('')}
@@ -347,15 +333,6 @@ Body: {}
           };
           sel.addEventListener('change', sync);
           sync();
-        }
-        var hp = document.querySelector('select[name="timeHour"]');
-        var mp = document.querySelector('select[name="timeMinute"]');
-        var tp = document.querySelector('input[name="time"]');
-        if (hp && mp && tp) {
-          var syncTime = function () { tp.value = hp.value + ':' + mp.value; };
-          hp.addEventListener('change', syncTime);
-          mp.addEventListener('change', syncTime);
-          syncTime();
         }
       })();
     </script>
