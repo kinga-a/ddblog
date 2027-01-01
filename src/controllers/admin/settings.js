@@ -93,7 +93,7 @@ export async function settingsPage(ctx) {
     </div>
     </div>
     <section class="settings-panel">
-      <h2 class="settings-panel__head">首页轮播</h2>
+      <h2 class="settings-panel__head">轮播与广告</h2>
       <div class="settings-panel__body">
     <div class="home-module-grid">
       <section class="home-module">
@@ -123,7 +123,11 @@ export async function settingsPage(ctx) {
     </section>
   </form>
   </div>
-  <div class="settings-actions"><button class="btn primary" type="submit" form="settings-form">保存设置</button></div>
+  <div class="settings-actions">
+    <div class="settings-actions__btns">
+      <button class="btn primary" type="submit" form="settings-form"><i class="fa fa-check" aria-hidden="true"></i>保存设置</button>
+    </div>
+  </div>
   <script>(function(){var f=document.getElementById('settings-form');if(!f)return;var city=f.querySelector('input[name="j_JWeather_City"]');var modes=f.querySelectorAll('input[name="j_JWeather_Mode"]');if(!city||!modes.length)return;function sync(){var checked=f.querySelector('input[name="j_JWeather_Mode"]:checked');var auto=!checked||checked.value==='auto';city.disabled=auto;var item=city.closest('.item');if(item)item.classList.toggle('is-auto',auto);}for(var i=0;i<modes.length;i++)modes[i].addEventListener('change',sync);sync();})();</script>`;
   return html(adminLayout(ctx, { title: '站点设置', active: 'settings', body }));
 }

@@ -37,8 +37,8 @@ const READ_CONCURRENCY = 32;
 /** 导入准备批次；底层 PG/SQLite 还会按请求体或事务再次分块。 */
 const WRITE_CHUNK = 50;
 
-/** 明确排除的键（第三方凭据、WebDAV 密码） */
-const EXCLUDED_KEYS = new Set(['opt:backup:webdav']);
+/** 明确排除的键（第三方凭据、WebDAV 密码、自动备份运行状态/锁） */
+const EXCLUDED_KEYS = new Set(['opt:backup:webdav', 'opt:backup:webdav-state']);
 
 export function isBackupKey(key) {
   if (typeof key !== 'string' || EXCLUDED_KEYS.has(key)) return false;

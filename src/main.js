@@ -8,6 +8,7 @@ import { currentUser } from './auth/session.js';
 import { handleInstall } from './controllers/install.js';
 import { handleAdmin } from './controllers/admin.js';
 import { handleAdminReset } from './controllers/admin-reset.js';
+import { handleInternalBackup } from './controllers/internal-backup.js';
 import { handleFrontend } from './controllers/frontend.js';
 import { handleMcp } from './mcp.js';
 import { escapeHtml } from './render/markdown.js';
@@ -76,6 +77,11 @@ export default async function onRequest(context) {
 
     const db = env?.__database || (await createDatabase(env));
     requestDb = db;
+
+    // ---- 内部 Cron（独立 Token 鉴权，不走登录/安装重定向）----
+    if (path === '/internal/backup' || path === '/internal/backup/') {
+      return done(await handleInternalBackup({ db, request, env, url }));
+    }
 
     // ---- 安装向导（未安装时强制进入）----
     const installed = await db.isInstalled();

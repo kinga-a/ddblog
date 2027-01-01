@@ -3,7 +3,7 @@
 > 运行在腾讯 EdgeOne Makers（Edge Functions + KV + Blob）上的博客系统，同一份代码也支持本地 Node + SQLite 部署。
 
 [![EdgeOne](https://img.shields.io/badge/EdgeOne-边缘函数%20%2B%20KV%20%2B%20Blob-0052d9)](https://edgeone.ai)
-![version](https://img.shields.io/badge/version-1.9.20-5b6ee1)
+![version](https://img.shields.io/badge/version-1.11.4-5b6ee1)
 ![node](https://img.shields.io/badge/node-%3E%3D22.5-339933)
 
 包含安装向导、后台管理、5iblog 主题、评论、天气、附件、消息通知、备份恢复、TOTP、MCP 接口与索引维护。
@@ -19,8 +19,8 @@
 - **安装向导**：首次访问自动进入 `/install`，创建管理员
 - **安全**：PBKDF2 密码哈希、TOTP、登录失败 3 次后 SVG 验证码、会话版本吊销、登录/评论限流、评论蜜罐、CSP 报告
 - **MCP**：24 个工具，支持文章/分类/标签/评论/站点/媒体/回收站/索引修复
-- **消息通知**：待审评论、登录保护、安全设置和内容状态事件，支持通用 Webhook 与 Bark
-- **备份恢复**：AES-256-GCM 加密、gzip 压缩、凭据脱敏、失败回滚、WebDAV
+- **消息通知**：内容与评论、安全与登录、备份三类共 14 个事件（应急密码重置、备份失败/恢复默认开启），支持通用 Webhook 与 Bark
+- **备份恢复**：AES-256-GCM 加密、gzip 压缩、凭据脱敏、失败回滚、WebDAV、自动备份（本地进程内置调度，云端可用外部 Cron 唤醒）
 - **维护入口**：后台一键重建文章索引，清理幽灵条目
 - **插件系统**：JS 钩子与 `/action/<name>` 自定义路由
 
@@ -53,6 +53,7 @@
 | `/admin` | 后台 |
 | `/install` | 安装向导（已安装后 403） |
 | `/admin/reset` | 管理员重置（需 `ADMIN_RESET_TOKEN`） |
+| `/internal/backup` | 自动备份检查（POST，需 `INTERNAL_CRON_TOKEN`） |
 | `/mcp` | MCP（JSON-RPC over HTTP） |
 | `/action/<name>` | 插件自定义 action |
 
@@ -117,6 +118,10 @@ docker compose up -d --build
 | `ADMIN_RESET_TOKEN` | 空 | 非空时启用 `/admin/reset` |
 | `INSTALL_TOKEN` | 空 | 非空时安装接口要求 `x-install-token` |
 | `CAPTCHA_SECRET` | 空 | 登录验证码 HMAC 密钥；未设置时用 KV 自动生成（建议配置 32+ 位） |
+| `INTERNAL_CRON_TOKEN` | 空 | 非空时启用 `POST /internal/backup` 自动备份检查接口 |
+| `BACKUP_INTERNAL_SCHEDULER` | `on` | 本地长驻进程内置备份调度，每 60s 自检；设为 `off/0/false/no` 关闭 |
+| `SITE_URL` | 空 | 站点对外根地址（如 `https://blog.example.com`），供内置调度生成备份元信息/通知链接；缺省用本机地址 |
+| `BACKUP_CREDENTIAL_SECRET` | 空 | WebDAV 密码/备份密码静态加密根密钥；未设置时按明文保存 |
 
 > frp TCP 模式下所有访客 IP 都是 `127.0.0.1`，开启 `ADMIN_ALLOW_IPS` 前必须改用反代或 PROXY protocol。
 
@@ -189,6 +194,8 @@ docker compose up -d --build
 | `PG_COMMENTS_READ` / `PG_METAS_READ` / `PG_USERS_READ` | 评论、分类标签、用户列表的投影读开关；默认 `1`，设为 `0` 各自回退 KV 索引。登录链路不受影响 |
 | `STORAGE_TIMING` | 设为 `1` 时在请求日志增加 `storage` 汇总；`LOG_LEVEL=debug` 时默认开启 |
 | `LOG_SINK_URL` / `LOG_SINK_TOKEN` | 可选日志中转（见 `docs/edgeone-logging.md`） |
+| `INTERNAL_CRON_TOKEN` | 自动备份 Cron 接口鉴权令牌；建议 `openssl rand -hex 32`，未设置时 `/internal/backup` 返回 404 |
+| `BACKUP_CREDENTIAL_SECRET` | 建议 `openssl rand -hex 32`；配置后 WebDAV 密码与备份密码以 AES-256-GCM 密文存入 KV。**请妥善保存：更换该值后已存密码需重新填写** |
 
 > EdgeOne Functions CPU 为 200ms。密码哈希默认已降到 **100k** 次 PBKDF2，适配边缘限制；本地可设 `PASSWORD_ITERATIONS=600000` 提高强度。
 
@@ -228,21 +235,23 @@ docker compose up -d --build
 - **侧边栏**：博主昵称/链接/头像/壁纸/头像悬停图/格言、导航、侧栏模块
 - **首页**：首屏文案、统计、轮播、推荐/热门模块
 - **其他**：传统分页、**阅读进度条**、评论开关、评论默认状态
-- **天气**：自动（访客 IP）/ 手动城市或地区码、接口 URL、天数（默认 5 天）
+- **天气**：自动（优先 EdgeOne 访客 GEO，缺失时回退服务端出口 IP，IP 库可能偏差或定位失败）/ 手动城市或地区码（个人博客建议固定博主城市）、接口 URL、天数（默认 5 天）；浏览器缓存按「模式 + 城市 + 天数」隔离，切换城市即时生效，接口失败仅用 1 小时内旧数据兜底
 - **页脚**：备案号、版权、自定义内容
 
 留空的 URL 会回退到主题默认值；例如头像留空使用 weavatar，Logo 留空使用内置 `logo.gif`。
 
 ### 消息通知
 
-后台 → **消息通知** 可配置事件与渠道：
+后台 → **消息通知** 可配置事件与渠道，事件按「内容与评论 / 安全与登录 / 备份」三组展示：
 
-- 支持待审评论、登录锁定、安全设置变更、内容发布、下架和删除事件。
+- **内容与评论**：待审评论（默认开）、新评论/留言（自动通过或留言本便签墙时，默认关；管理员与作者本人不触发）、内容发布（默认开）、内容下架/删除（默认关）。
+- **安全与登录**：登录保护、安全设置变更、应急密码重置（`/admin/reset` 重置成功，均默认开）；登录成功、评论异常拦截（蜜罐/重复/限流，默认关，机器人可能频繁触发）。
+- **备份**：备份失败、备份恢复（文件或 WebDAV 恢复，默认开）；备份成功、WebDAV 配置变更（默认关）。备份只在实际执行时通知，周期判断跳过（`skipped`）不发，自动备份失败按退避策略重试。
 - 渠道类型包括通用 JSON Webhook 与 Bark；每个渠道可独立启停、测试、编辑或删除。
 - 新增或保存渠道时先发送测试消息，测试通过后才写入配置；也可对已保存渠道重复发送测试。
-- 通知通过 `waitUntil` / 任务集合异步发送，渠道超时或失败不会阻断评论、登录和内容操作。
+- 通知通过 `waitUntil` / 任务集合异步发送，渠道超时或失败不会阻断评论、登录、备份和内容操作。
 - Webhook 使用 HMAC-SHA256 签名，请求头包含 `X-Ddblog-Event`、`X-Ddblog-Timestamp` 和 `X-Ddblog-Signature`；签名原文为 `时间戳.原始 JSON Body`。
-- URL 经过 SSRF 校验，备份导出会脱敏 Webhook Secret 与 Bark Device Key，恢复时按渠道保留本机密钥。
+- URL 经过 SSRF 校验；通知不携带密码、Cookie、访问令牌、评论者邮箱等敏感字段，登录/重置来源仅保留短哈希。备份导出会脱敏 Webhook Secret 与 Bark Device Key，恢复时按渠道保留本机密钥。
 
 ---
 
@@ -347,6 +356,75 @@ curl -X POST https://你的域名/mcp \
 - 字符串值统一按 JSON 写回，避免 `opt:title/theme` 变成裸文本导致全站 500
 - 压缩后仍超过 950 KB 的备份，请使用 WebDAV 恢复
 
+### WebDAV 自动备份
+
+后台 → 备份恢复 → WebDAV 备份卡片内开启「自动备份」，默认 **每天 03:30（站点时区，默认北京时间 +8）**、保留 **30** 份，支持每天 / 每周 / 每月（1–28 日）/ 间隔小时四种频率。
+
+**WebDAV 地址直接填写到备份文件夹的完整 URL**（例如 `https://dav.example.com/remote.php/dav/files/user/backups/5iblog`），备份文件就放在该目录，不再单独填写“远程目录”；该目录需事先在网盘创建。旧版本保存过的主机地址 + 子目录会在打开设置时自动拼接回完整地址，保存后平滑合并，历史备份路径不变（底层仍兼容 `dir` 字段与旧调用）。
+
+自动备份的“是否到期、失败退避、并发锁、通知”都在服务端判断，区别只在由谁定时唤醒。
+
+#### 本地 / 容器长驻部署：内置调度（默认开启）
+
+用 `npm start`（或 `node server.mjs`、pm2、systemd、Docker 常驻）运行时，进程启动后每 **60 秒**自检一次，**无需再配置系统 Cron 或 `INTERNAL_CRON_TOKEN`**：
+
+1. 后台保存 WebDAV 配置并开启自动备份即可；启动日志会打印 `内置自动备份调度已启用`。
+2. 如需关闭，设置环境变量 `BACKUP_INTERNAL_SCHEDULER=off`（`0/false/no/disabled` 同义）。
+3. 可选 `SITE_URL=https://你的域名`，让备份元信息与通知链接使用对外地址；缺省回退为 `http://127.0.0.1:端口`。
+
+行为边界：
+
+- 进程在计划时间未运行（关机、重启、容器停止）期间不会备份；恢复后会补最近一个到期点，但不会回溯补齐历史上的每一天。需要 7×24 不遗漏，可用系统定时任务或下方外部 Cron 兜底——它们与内置调度共用同一把持久化锁，不会重复上传。
+- 内置调度只挂在长驻 Node 入口 `server.mjs`；EdgeOne / Serverless 实例可能被平台冻结，云端请使用外部 Cron。
+
+#### EdgeOne / Serverless / 外部定时器
+
+云端部署，或希望由外部定时器统一唤醒时，使用 `POST /internal/backup`：
+
+1. 环境变量设置 `INTERNAL_CRON_TOKEN`（建议 `openssl rand -hex 32`），重新部署生效
+2. 后台保存 WebDAV 配置并开启自动备份
+3. 任选一个外部定时器（腾讯云函数定时触发、cron-job.org、NAS/系统 crontab 等）按下表调用：
+
+| 项 | 值 |
+|---|---|
+| URL | `https://你的域名/internal/backup` |
+| Method | `POST` |
+| Header | `x-cron-token: <INTERNAL_CRON_TOKEN>`（兼容 `Authorization: Bearer`） |
+| Body | `{}`；强制执行用 `{"force":true}` |
+| 频率 | 每 5–15 分钟一次（只是唤醒检查，是否备份由服务端周期决定） |
+| 超时 | 25 秒（或平台允许的最大值） |
+| 失败重试 | **0 次**（服务端自带 15 分钟失败退避，平台重试只会添乱） |
+
+响应约定（全部 JSON）：
+
+- `200 {ok:true, skipped:"disabled|before_time|already_run|retry_backoff|interval_wait|locked"}`：检查成功、本次无需执行，**不是错误**
+- `200 {ok:true, fileName, nextRunAt}`：备份成功
+- `401` Token 错误；`404` 未配置 `INTERNAL_CRON_TOKEN`（接口关闭）；`400` 未配置 WebDAV；`422` 执行失败（含中文原因）
+
+行为细节：
+
+- 同一计划时间成功后不重复执行；当天把时间**改晚**会按新时间补跑，改早不重复
+- 手动「立即备份」、内置调度与外部 Cron 共用同一把持久化锁（TTL 5 分钟）与同一份运行状态，后台可见上次结果 / 失败原因 / 下次计划
+- 文件名带随机后缀（`5iblog-YYYYMMDD-HHMMSS-xxxxxxxx.json`），同秒并发不互相覆盖
+- 自动清理**只删除本程序生成的备份文件**，目录里其它 JSON 不受影响；清理失败不影响备份结果
+- 配置 `BACKUP_CREDENTIAL_SECRET` 后，WebDAV 密码与备份密码以 `enc:v1` AES-256-GCM 密文存入 KV；旧明文配置继续可读，下次保存自动升级为密文
+- 自动备份配置与运行状态**不进入备份导出**；恢复永远由用户在后台选择文件确认，不做自动恢复
+
+### 备份加密密码 vs 凭据密钥（BACKUP_CREDENTIAL_SECRET）
+
+两个密码保护的对象不同，别混淆：
+
+| | 备份加密密码（后台填写） | `BACKUP_CREDENTIAL_SECRET`（环境变量，可选） |
+|---|---|---|
+| 保护什么 | 上传到网盘的**备份文件内容** | KV 里保存的 **WebDAV 密码 + 备份密码本身** |
+| 备份 / 恢复用哪个 | 备份加密、恢复解密都用它 | 不直接参与，仅用于解开 KV 里存的密码 |
+| 是否必需 | 可选（留空则明文备份） | 可选（不配置则密码明文存 KV，功能完全不受影响） |
+
+- **备份和恢复始终走「备份加密密码」**。WebDAV 一键恢复会自动取已保存的备份密码解密；「从文件恢复」则手动输入备份密码。
+- 不能用备份密码反过来当根密钥加密 KV 里的凭据：无人值守 Cron 需要备份密码，它本身也得存在 KV，用它加密等于钥匙和锁放同一个抽屉，没有实际保护。根密钥必须放在 KV 之外（环境变量）。
+- **丢失或更换 `BACKUP_CREDENTIAL_SECRET` 会怎样**：备份文件本身不受影响（只认备份密码）；但自动备份 / Cron 暂停、WebDAV 文件列表与一键恢复不可用（取不到已存密码）。此时「从文件恢复」手动上传备份 + 输入备份密码仍可恢复数据。
+- **恢复自动链路**：把原值填回环境变量即可全部复原；或在后台重新填写 WebDAV 密码与备份密码再保存（建议两个都重填）。
+
 ### 换机后登录
 
 备份已剔除密码哈希与 2FA：
@@ -421,7 +499,7 @@ curl -X POST https://你的域名/mcp \
 
 ## 版本与发布
 
-当前版本 **1.9.20**。
+当前版本 **1.11.4**。
 
 ```bash
 npm run release -- --note "本次改动"

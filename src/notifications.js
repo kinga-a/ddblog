@@ -14,36 +14,96 @@ export const NOTIFY_TIMEOUT_MS = 3000;
 export const NOTIFY_TEST_TIMEOUT_MS = 5000;
 export const NOTIFY_CHANNEL_LIMIT = 10;
 
+export const NOTIFY_GROUPS = Object.freeze([
+  { key: 'content', label: '内容与评论', icon: 'fa-file-text' },
+  { key: 'security', label: '安全与登录', icon: 'fa-shield' },
+  { key: 'backup', label: '备份', icon: 'fa-cloud-upload' },
+]);
+
 export const NOTIFY_EVENTS = Object.freeze([
   {
     key: 'comment_pending',
     label: '待审评论',
     description: '访客评论进入审核队列时通知。管理员和文章作者的评论不触发。',
+    group: 'content',
   },
   {
-    key: 'auth_locked',
-    label: '登录保护',
-    description: '同一 IP 连续登录失败并触发临时锁定时通知。',
-  },
-  {
-    key: 'security_changed',
-    label: '安全设置变更',
-    description: '密码、两步验证或 MCP 令牌发生新增、删除、重置等变更时通知。',
+    key: 'new_comment',
+    label: '新评论 / 留言',
+    description: '开启自动通过（或留言本便签墙）时，访客评论/留言直接发布即通知。管理员与作者本人不触发。默认关闭。',
+    group: 'content',
   },
   {
     key: 'content_published',
     label: '内容发布',
     description: '文章或页面首次发布、从隐藏恢复为公开时通知；普通编辑保存不触发。',
+    group: 'content',
   },
   {
     key: 'content_unpublished',
     label: '内容下架',
     description: '已公开的文章或页面被切换为隐藏状态时通知。',
+    group: 'content',
   },
   {
     key: 'content_deleted',
     label: '内容删除',
     description: '文章或页面被移入回收站时通知。',
+    group: 'content',
+  },
+  {
+    key: 'auth_locked',
+    label: '登录保护',
+    description: '同一 IP 连续登录失败并触发临时锁定时通知。',
+    group: 'security',
+  },
+  {
+    key: 'security_changed',
+    label: '安全设置变更',
+    description: '密码、两步验证或 MCP 令牌发生新增、删除、重置等变更时通知。',
+    group: 'security',
+  },
+  {
+    key: 'emergency_reset',
+    label: '应急密码重置',
+    description: '通过 /admin/reset（ADMIN_RESET_TOKEN）重置管理员密码、关闭两步验证时通知。账号接管级敏感操作，默认开启。',
+    group: 'security',
+  },
+  {
+    key: 'login_success',
+    label: '登录成功',
+    description: '每次后台登录成功时通知。单管理员站点较吵，默认关闭。',
+    group: 'security',
+  },
+  {
+    key: 'comment_abuse',
+    label: '评论异常拦截',
+    description: '蜜罐命中、重复评论或评论限流被拦截时通知。机器人可能频繁触发，默认关闭。',
+    group: 'security',
+  },
+  {
+    key: 'backup_success',
+    label: '备份成功',
+    description: 'WebDAV 自动备份或手动备份成功完成时通知。默认关闭，避免每天打扰。',
+    group: 'backup',
+  },
+  {
+    key: 'backup_failed',
+    label: '备份失败',
+    description: 'WebDAV 备份执行失败（上传超时、网络中断、加密出错等）时通知。默认开启。',
+    group: 'backup',
+  },
+  {
+    key: 'backup_restore',
+    label: '备份恢复',
+    description: '从文件或 WebDAV 恢复备份、改写站点数据时通知。默认开启。',
+    group: 'backup',
+  },
+  {
+    key: 'webdav_config_changed',
+    label: 'WebDAV 配置变更',
+    description: '保存 WebDAV 备份配置（地址、目录、凭据、计划）时通知。默认关闭。',
+    group: 'backup',
   },
 ]);
 
@@ -53,7 +113,7 @@ export function defaultNotificationConfig() {
   return {
     version: 1,
     enabled: false,
-    events: Object.fromEntries(NOTIFY_EVENTS.map((item) => [item.key, ['comment_pending', 'auth_locked', 'security_changed', 'content_published'].includes(item.key)])),
+    events: Object.fromEntries(NOTIFY_EVENTS.map((item) => [item.key, ['comment_pending', 'auth_locked', 'security_changed', 'content_published', 'backup_failed', 'emergency_reset', 'backup_restore'].includes(item.key)])),
     channels: [],
   };
 }
@@ -198,6 +258,62 @@ export function buildNotificationMessage(event, payload = {}, options = {}) {
     case 'content_deleted': {
       title = '内容进入回收站';
       body = `${payload.type === 'page' ? '页面' : payload.type === 'comment' ? '评论' : '文章'}《${boundedText(payload.title || payload.id || '', 160)}》已被删除。`;
+      break;
+    }
+    case 'backup_success': {
+      const manual = payload.trigger === 'manual' || payload.trigger === 'force';
+      const file = boundedText(payload.fileName || '', 160);
+      title = '备份成功';
+      body = `WebDAV ${manual ? '手动' : '自动'}备份已完成${file ? `：${file}` : ''}。`;
+      break;
+    }
+    case 'backup_failed': {
+      const manual = payload.trigger === 'manual' || payload.trigger === 'force';
+      const err = boundedText(payload.error || '未知错误', 300);
+      title = '备份失败';
+      body = `WebDAV ${manual ? '手动' : '自动'}备份失败：${err}。${manual ? '请检查 WebDAV 配置或网络后重试。' : '系统会按退避策略自动重试，请留意后续结果。'}`;
+      break;
+    }
+    case 'new_comment': {
+      const author = boundedText(payload.author || '访客', 60);
+      const target = payload.postTitle ? `《${boundedText(payload.postTitle, 120)}》` : `内容 #${payload.cid || ''}`;
+      const excerpt = boundedText(payload.excerpt || '', 300);
+      const isWall = payload.guestbook === true;
+      title = isWall ? '新留言' : '新评论';
+      body = `${author} 在 ${target} ${isWall ? '留言' : '评论'}：${excerpt}`;
+      break;
+    }
+    case 'comment_abuse': {
+      const kindMap = { honeypot: '蜜罐命中', duplicate: '重复评论', rate: '评论限流' };
+      const kind = kindMap[payload.kind] || '异常提交';
+      const target = payload.postTitle ? `《${boundedText(payload.postTitle, 120)}》` : `内容 #${payload.cid || ''}`;
+      title = '评论异常拦截';
+      body = `${target} 触发${kind}，已拦截。如频繁出现可检查防垃圾评论配置。`;
+      break;
+    }
+    case 'emergency_reset': {
+      title = '应急密码重置';
+      body = `账号 ${boundedText(payload.username || 'admin', 80)} 通过应急入口重置了密码并关闭两步验证，来源指纹 ${boundedText(payload.ipHash || 'unknown', 32)}。如非本人操作，请立即检查 ADMIN_RESET_TOKEN 与账号安全。`;
+      break;
+    }
+    case 'login_success': {
+      title = '后台登录成功';
+      body = `账号 ${boundedText(payload.username || '未知', 80)} 登录成功，来源指纹 ${boundedText(payload.ipHash || 'unknown', 32)}。`;
+      break;
+    }
+    case 'backup_restore': {
+      const source = boundedText(payload.source || '备份', 40);
+      const mode = payload.mode === 'replace' ? '覆盖' : '合并';
+      const written = Number(payload.written) || 0;
+      title = '备份恢复';
+      body = `已从${source}以${mode}方式恢复 ${written} 项数据。如非本人操作，请立即检查站点。`;
+      break;
+    }
+    case 'webdav_config_changed': {
+      const host = boundedText(payload.host || '', 120);
+      const dir = boundedText(payload.dir || '', 120);
+      title = 'WebDAV 配置变更';
+      body = `WebDAV 备份配置已保存${host ? `：${host}` : ''}${dir ? `，目录 ${dir}` : ''}。`;
       break;
     }
     case 'test': {

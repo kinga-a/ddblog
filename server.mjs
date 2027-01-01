@@ -47,17 +47,21 @@ let createStorageHandle;
 let createRequestStorage;
 let isStorageInstalled;
 let createNodeSqliteHandle;
+let createBackupScheduler;
+let internalSchedulerEnabled;
 try {
   [
     { default: onRequest },
     { Database },
     { createStorageHandle, createRequestStorage, isStorageInstalled },
     { createNodeSqliteHandle },
+    { createBackupScheduler, internalSchedulerEnabled },
   ] = await Promise.all([
     import('./src/main.js'),
     import('./src/db.js'),
     import('./src/storage/factory.js'),
     import('./src/storage/node-sqlite.js'),
+    import('./src/backup-scheduler.js'),
   ]);
 } catch (e) {
   if (/Cannot find package|ERR_MODULE_NOT_FOUND/.test(String(e?.message || ''))) {
@@ -96,11 +100,15 @@ const createDatabase = async () => {
     commentsRelationEnabled: process.env.PG_COMMENTS_READ !== '0',
     metasRelationEnabled: process.env.PG_METAS_READ !== '0',
     usersRelationEnabled: process.env.PG_USERS_READ !== '0',
+    lookupCacheTtlMs: process.env.PG_LOOKUP_CACHE_TTL_MS === '0'
+      ? 0
+      : Number(process.env.PG_LOOKUP_CACHE_TTL_MS) || 5000,
   });
 };
 
+let installed = null;
 try {
-  const installed = await isStorageInstalled(storage);
+  installed = await isStorageInstalled(storage);
   startupState = installed ? '已安装' : startupState;
 } catch (e) {
   startupState = `数据库连接失败：${e?.message || e}`;
@@ -290,6 +298,40 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+let backupScheduler = null;
+
+/**
+ * 本地长驻进程内置备份调度：每 60s 唤醒一次，是否真备份由服务端周期/退避/锁决定。
+ * 仅在明确“未安装”时不启动；状态读取异常也启动，runner 会安静跳过未配置场景。
+ */
+function startInternalBackupScheduler() {
+  if (backupScheduler) return backupScheduler;
+  if (!internalSchedulerEnabled(process.env)) {
+    console.log('Backup   内置自动备份调度已关闭（BACKUP_INTERNAL_SCHEDULER=off）');
+    return null;
+  }
+
+  const fallbackUrl = `http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`;
+  backupScheduler = createBackupScheduler({
+    dbFactory: () => createDatabase(),
+    env: process.env,
+    resolveMeta: async (db) => {
+      let options = {};
+      try {
+        options = await db.getOptions();
+      } catch { /* 站点选项读取失败时使用默认 meta，不影响调度 */ }
+      return {
+        title: options.title || '',
+        description: options.description || '',
+        primaryUrl: process.env.SITE_URL || process.env.PRIMARY_URL || fallbackUrl,
+      };
+    },
+  });
+  backupScheduler.start();
+  console.log('Backup   内置自动备份调度已启用（每 60s 检查；BACKUP_INTERNAL_SCHEDULER=off 可关闭）');
+  return backupScheduler;
+}
+
 server.listen(PORT, HOST, () => {
   if (storage.driver === 'postgres') {
     console.log('存储后端 PostgreSQL Data API');
@@ -302,10 +344,13 @@ server.listen(PORT, HOST, () => {
     console.log('注意：PostgreSQL 初始化失败，当前已回退到 KV。');
   }
   console.log(`本地服务 http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}  (${startupState})`);
+
+  if (installed !== false) startInternalBackupScheduler();
 });
 
 function shutdown(signal) {
   console.log(`\n收到 ${signal}，正在关闭…`);
+  backupScheduler?.stop();
   server.close(() => {
     store.close();
     process.exit(0);

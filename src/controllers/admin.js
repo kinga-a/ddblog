@@ -284,7 +284,7 @@ async function dashboard(ctx) {
       </div>
       <div class="dash-actions">
         <form method="post" action="/admin/comment"><input type="hidden" name="op" value="approve"><input type="hidden" name="coid" value="${c.coid}"><button class="btn mini" type="submit">通过</button></form>
-        <form method="post" action="/admin/comment" data-confirm="删除这条评论？"><input type="hidden" name="op" value="delete"><input type="hidden" name="coid" value="${c.coid}"><button class="btn mini danger" type="submit">删除</button></form>
+        <form method="post" action="/admin/comment" data-confirm="删除这条评论？"><input type="hidden" name="op" value="delete"><input type="hidden" name="coid" value="${c.coid}"><button class="btn mini danger-ghost" type="submit">删除</button></form>
       </div>
     </li>`
     )
@@ -309,12 +309,13 @@ async function dashboard(ctx) {
   const runtimeLabel = ctx.db.storageMode === 'kv' ? 'EdgeOne 边缘函数' : '持久化数据库';
   const overview = `<dl class="dash-overview">
       <div><dt>站点主题</dt><dd>5iblog</dd></div>
+      <div><dt>程序版本</dt><dd>v${CONFIG.VERSION}</dd></div>
       <div><dt>建站时长</dt><dd>${runDays} 天</dd></div>
       <div><dt>两步验证</dt><dd>${user.totpEnabled ? '<span class="badge green">已开启</span>' : '<span class="badge yellow">未开启</span>'}</dd></div>
       <div><dt>MCP 服务</dt><dd>${mcpEnabledCount ? `<span class="badge green">${mcpEnabledCount} 个已开启</span>` : '<span class="badge yellow">未开启</span>'}</dd></div>
       <div><dt>存储后端</dt><dd><span class="badge ${ctx.db.storageMode === 'kv' ? 'green' : 'yellow'}">${storageLabel}</span></dd></div>
       <div><dt>运行环境</dt><dd>${runtimeLabel}</dd></div>
-      <div><dt>项目仓库</dt><dd><a class="dash-repo" href="https://github.com/kinga-a/ddeobog" target="_blank" rel="noopener"><i class="fa fa-github" aria-hidden="true"></i> kinga-a/ddeobog</a></dd></div>
+      <div><dt>项目仓库</dt><dd><a class="dash-repo" href="https://github.com/kinga-a/ddblog" target="_blank" rel="noopener"><i class="fa fa-github" aria-hidden="true"></i> kinga-a/ddblog</a></dd></div>
     </dl>`;
 
   const body = `${MSG(ctx)}
@@ -381,13 +382,13 @@ async function dashboard(ctx) {
       </div>
     </div>
 
-    <div class="dash-col-7">
+    <div class="dash-col-6">
       <div class="card dash-card">
         <div class="dash-card__head"><h3>最新评论</h3><a class="dash-more" href="/admin/comments">全部 →</a></div>
         ${recentComments.items.length ? `<ul class="dash-list">${recentComments.items.map(commentRow).join('')}</ul>` : empty('还没有评论。')}
       </div>
     </div>
-    <div class="dash-col-5">
+    <div class="dash-col-6">
       <div class="card dash-card">
         <div class="dash-card__head"><h3>分类分布</h3><a class="dash-more" href="/admin/metas">管理 →</a></div>
         ${cats.length ? `<div class="dash-bars">${catBars}</div>` : empty('还没有分类。')}
@@ -421,10 +422,10 @@ async function metasPage(ctx) {
   const { db } = ctx;
   const cats = await db.listMetas('category');
   const tags = await db.listMetas('tag');
-  const metaTable = (list, type) => `<table><thead><tr><th scope="col">名称</th><th scope="col">缩略名</th><th scope="col">文章数</th><th class="col-act" scope="col">操作</th></tr></thead><tbody>
+  const metaTable = (list, type) => `<table><thead><tr><th scope="col">名称</th><th scope="col">缩略名</th><th scope="col">文章数</th><th class="col-act col-actions" scope="col">操作</th></tr></thead><tbody>
     ${list.map((m) => `<tr>
       <td class="cell-strong" data-label="名称">${esc(m.name)}</td><td data-label="缩略名"><code>${esc(m.slug)}</code></td><td data-label="文章数">${m.count}</td>
-      <td>
+      <td class="col-actions">
         <div class="meta-ops">
           <form method="post" action="/admin/meta">
             <input type="hidden" name="mid" value="${m.mid}">
@@ -434,7 +435,7 @@ async function metasPage(ctx) {
           </form>
           <form method="post" action="/admin/meta-delete" data-confirm="确定删除？文章将解除关联">
             <input type="hidden" name="mid" value="${m.mid}">
-            <button class="btn sm danger" type="submit">删除</button>
+            <button class="btn sm danger-ghost" type="submit">删除</button>
           </form>
         </div>
       </td>
@@ -445,13 +446,15 @@ async function metasPage(ctx) {
   <h1>分类 / 标签</h1>
   <div class="metas">
     <section class="card">
-      <div class="metas__head"><h2>新建</h2></div>
+      <div class="metas__head">
+        <h2>新建</h2>
+        <button class="btn sm primary" type="submit" form="meta-create-form"><i class="fa fa-plus" aria-hidden="true"></i>创建</button>
+      </div>
       <div class="metas__body">
-        <form class="meta-create" method="post" action="/admin/meta">
+        <form id="meta-create-form" class="meta-create" method="post" action="/admin/meta">
           <div class="item"><label>类型</label><select name="type"><option value="category">分类</option><option value="tag">标签</option></select></div>
           <div class="item"><label>名称</label><input type="text" name="name" required></div>
           <div class="item"><label>缩略名（可选）</label><input type="text" name="slug"></div>
-          <button class="btn primary" type="submit">创建</button>
         </form>
       </div>
     </section>
@@ -504,38 +507,54 @@ async function commentsPage(ctx) {
   const status = url.searchParams.get('status') || '';
   const page = parseInt(url.searchParams.get('page') || '1', 10);
   const list = await db.listAllComments({ status: status || undefined, page, pageSize: ADMIN_COMMENT_PAGE_SIZE });
-  const tabs = `<p style="margin-bottom:14px;font-size:14px">
-    <a href="/admin/comments" ${!status ? 'style="font-weight:700"' : ''}>全部</a> ·
-    <a href="/admin/comments?status=approved" ${status === 'approved' ? 'style="font-weight:700"' : ''}>已通过</a> ·
-    <a href="/admin/comments?status=waiting" ${status === 'waiting' ? 'style="font-weight:700"' : ''}>待审核</a></p>`;
+  const totalPages = Math.max(1, list.pages || Math.ceil((list.total || 0) / ADMIN_COMMENT_PAGE_SIZE));
+  const curPage = Math.max(1, list.page || page);
+  const statusQuery = status ? `&status=${encodeURIComponent(status)}` : '';
+  const tabs = `<div class="comments-tabs" role="tablist" aria-label="评论筛选">
+    <a class="tabs-tab${!status ? ' is-active' : ''}" href="/admin/comments">全部</a>
+    <a class="tabs-tab${status === 'approved' ? ' is-active' : ''}" href="/admin/comments?status=approved">已通过</a>
+    <a class="tabs-tab${status === 'waiting' ? ' is-active' : ''}" href="/admin/comments?status=waiting">待审核</a>
+  </div>`;
+  const pager = totalPages > 1
+    ? `<nav class="pager" aria-label="分页">
+      <span class="pager__info">第 ${curPage} / ${totalPages} 页 · 共 ${list.total} 条</span>
+      <div class="pager__ops">
+        ${curPage > 1 ? `<a class="btn sm" href="?page=${curPage - 1}${statusQuery}"><i class="fa fa-angle-left" aria-hidden="true"></i>上一页</a>` : '<button class="btn sm" type="button" disabled><i class="fa fa-angle-left" aria-hidden="true"></i>上一页</button>'}
+        ${curPage < totalPages ? `<a class="btn sm" href="?page=${curPage + 1}${statusQuery}">下一页<i class="fa fa-angle-right" aria-hidden="true"></i></a>` : '<button class="btn sm" type="button" disabled>下一页<i class="fa fa-angle-right" aria-hidden="true"></i></button>'}
+      </div>
+    </nav>`
+    : '';
   const rows = list.items
     .map(
       (c) => `<tr>
     <td data-label="ID">${c.coid}</td>
     <td data-label="作者">${esc(c.author)}<br><span class="hint">${esc(c.mail)}</span></td>
-    <td data-label="内容" style="max-width:420px">${esc(plainExcerpt(c.text, 80))}</td>
+    <td data-label="内容" class="col-excerpt">${esc(plainExcerpt(c.text, 80))}</td>
     <td data-label="文章"><a href="/archives/${c.cid}/#comment-${c.coid}" target="_blank">#${c.cid}</a></td>
     <td data-label="状态"><span class="badge ${c.status === 'approved' ? 'green' : 'yellow'}">${c.status === 'approved' ? '已通过' : '待审核'}</span></td>
     <td data-label="时间">${new Date(c.created * 1000).toLocaleString('zh-CN')}</td>
-    <td>
-      ${c.status === 'waiting' ? `<form method="post" action="/admin/comment" style="display:inline"><input type="hidden" name="coid" value="${c.coid}"><input type="hidden" name="op" value="approve"><button class="btn sm" type="submit">通过</button></form>` : `<form method="post" action="/admin/comment" style="display:inline"><input type="hidden" name="coid" value="${c.coid}"><input type="hidden" name="op" value="waiting"><button class="btn sm" type="submit">转为待审</button></form>`}
-      <form method="post" action="/admin/comment" style="display:inline" data-confirm="确定删除该评论？"><input type="hidden" name="coid" value="${c.coid}"><input type="hidden" name="op" value="delete"><button class="btn sm danger" type="submit">删除</button></form>
+    <td data-label="操作" class="col-actions">
+      <div class="row-actions">
+        ${c.status === 'waiting' ? `<form method="post" action="/admin/comment"><input type="hidden" name="coid" value="${c.coid}"><input type="hidden" name="op" value="approve"><button class="btn sm" type="submit">通过</button></form>` : `<form method="post" action="/admin/comment"><input type="hidden" name="coid" value="${c.coid}"><input type="hidden" name="op" value="waiting"><button class="btn sm" type="submit">转为待审</button></form>`}
+        <form method="post" action="/admin/comment" data-confirm="确定删除该评论？"><input type="hidden" name="coid" value="${c.coid}"><input type="hidden" name="op" value="delete"><button class="btn sm danger-ghost" type="submit">删除</button></form>
+      </div>
     </td>
   </tr>`
     )
     .join('');
   const body = `${MSG(ctx)}
   <h1>评论管理（${list.total}）</h1>
-  <div class="card">
-    <form method="post" action="/admin/comment-moderation" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <strong style="font-size:15px">评论审核</strong>
-      <span class="hint" style="flex:1;min-width:220px">开启后，新评论要在这里审核通过才会在前台显示；关闭时评论提交即显示。与站点设置里的「评论默认状态」是同一开关。</span>
-      <span class="switch"><input type="hidden" name="moderation" value="off"><input type="checkbox" name="moderation" value="on" aria-label="评论审核" ${ctx.options.commentStatus === 'waiting' ? 'checked' : ''} onchange="this.form.submit()"><i class="switch__ui" aria-hidden="true"></i></span>
-    </form>
-  </div>
-  <div class="card">${tabs}
-    <table><thead><tr><th scope="col">ID</th><th scope="col">作者</th><th scope="col">内容</th><th scope="col">文章</th><th scope="col">状态</th><th scope="col">时间</th><th scope="col">操作</th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="7">暂无评论</td></tr>'}</tbody></table>
+  <div class="card comments-card">
+    <div class="comments-card__head">
+      ${tabs}
+      <form method="post" action="/admin/comment-moderation" class="comments-moderation" title="开启后新评论需审核通过才会在前台显示，与站点设置里的「评论默认状态」同步">
+        <span class="comments-moderation__label">评论审核</span>
+        <span class="switch"><input type="hidden" name="moderation" value="off"><input type="checkbox" name="moderation" value="on" aria-label="评论审核" ${ctx.options.commentStatus === 'waiting' ? 'checked' : ''} onchange="this.form.submit()"><i class="switch__ui" aria-hidden="true"></i></span>
+      </form>
+    </div>
+    <table><thead><tr><th scope="col">ID</th><th scope="col">作者</th><th scope="col">内容</th><th scope="col">文章</th><th scope="col">状态</th><th scope="col">时间</th><th class="col-actions" scope="col">操作</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="7" class="empty-cell">暂无评论</td></tr>'}</tbody></table>
+    ${pager}
   </div>`;
   return html(adminLayout(ctx, { title: '评论管理', active: 'comments', body }));
 }
@@ -576,11 +595,13 @@ async function uploadsPage(ctx) {
     <td data-label="大小">${(((f.attSize ?? f.fields?.size) || 0) / 1024).toFixed(1)} KB</td>
     <td data-label="时间">${new Date(f.created * 1000).toLocaleString('zh-CN')}</td>
     <td data-label="地址"><code>/upload/${esc(f.slug)}</code></td>
-    <td>
-      <form method="post" action="/admin/delete" data-confirm="删除附件？">
-        <input type="hidden" name="cid" value="${f.cid}">
-        <button class="btn sm danger" type="submit">删除</button>
-      </form>
+    <td data-label="操作" class="col-actions">
+      <div class="row-actions">
+        <form method="post" action="/admin/delete" data-confirm="删除附件？">
+          <input type="hidden" name="cid" value="${f.cid}">
+          <button class="btn sm danger-ghost" type="submit">删除</button>
+        </form>
+      </div>
     </td>
   </tr>`
     )
@@ -588,13 +609,13 @@ async function uploadsPage(ctx) {
   const body = `${MSG(ctx)}
   <h1>附件管理（${files.length}）</h1>
   <div class="card">
-    <form method="post" action="/admin/upload" enctype="multipart/form-data" data-compress-upload style="display:flex;gap:12px;align-items:flex-end;margin-bottom:18px">
-      <div class="item" style="flex:1"><label>上传文件（存入 Blob 存储）</label><input type="file" name="file" required></div>
-      <button class="btn primary" type="submit">上传</button>
+    <form class="upload-bar" method="post" action="/admin/upload" enctype="multipart/form-data" data-compress-upload>
+      <div class="item"><label>上传文件（存入 Blob 存储）</label><input type="file" name="file" required></div>
+      <button class="btn primary upload-bar__btn" type="submit"><i class="fa fa-upload" aria-hidden="true"></i>上传</button>
     </form>
-    <table><thead><tr><th scope="col">ID</th><th scope="col">类型</th><th scope="col">文件名</th><th scope="col">大小</th><th scope="col">时间</th><th scope="col">引用地址</th><th scope="col">操作</th></tr></thead>
+    <table><thead><tr><th scope="col">ID</th><th scope="col">类型</th><th scope="col">文件名</th><th scope="col">大小</th><th scope="col">时间</th><th scope="col">引用地址</th><th class="col-actions" scope="col">操作</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="7">暂无附件</td></tr>'}</tbody></table>
-    <p class="hint">Markdown 中引用：\`![图片](/upload/xxx.png)\`</p>
+    <p class="hint">Markdown 中引用：<code>![图片](/upload/xxx.png)</code></p>
   </div>`;
   return html(adminLayout(ctx, { title: '附件管理', active: 'uploads', body }));
 }
@@ -865,14 +886,26 @@ async function trashPage(ctx) {
         '<button class="btn sm" type="submit">恢复</button></form>' +
         '<form method="post" action="/admin/trash" data-confirm="永久删除后不可恢复，确定？">' +
         '<input type="hidden" name="op" value="purge"><input type="hidden" name="key" value="' + esc(it.key) + '">' +
-        '<button class="btn sm danger" type="submit">彻底删除</button></form>' +
+        '<button class="btn sm danger-ghost" type="submit">彻底删除</button></form>' +
         '</div></li>'
       );
     })
     .join('');
 
   const body = `${flashNotice(ctx)}
-  <h1>回收站</h1>
+  <div class="page-head">
+    <h1>回收站</h1>
+    ${
+      items.length
+        ? `<div class="page-head__actions">
+      <form method="post" action="/admin/trash" data-confirm="确定清空回收站？该操作不可恢复，附件文件也会被删除。">
+        <input type="hidden" name="op" value="empty">
+        <button class="btn danger-ghost" type="submit"><i class="fa fa-trash-o" aria-hidden="true"></i>清空回收站</button>
+      </form>
+    </div>`
+        : ''
+    }
+  </div>
   <div class="card">
     <div class="mcp-head">
       <div>
@@ -882,14 +915,6 @@ async function trashPage(ctx) {
       <span class="mcp-count">${items.length} 项</span>
     </div>
     ${items.length ? `<ul class="backup-files">${rows}</ul>` : '<p class="hint">回收站是空的。</p>'}
-    ${
-      items.length
-        ? `<form method="post" action="/admin/trash" data-confirm="确定清空回收站？该操作不可恢复，附件文件也会被删除。" style="margin-top:16px">
-      <input type="hidden" name="op" value="empty">
-      <button class="btn danger" type="submit">清空回收站</button>
-    </form>`
-        : ''
-    }
   </div>`;
 
   return html(adminLayout(ctx, { title: '回收站', active: 'trash', body }));

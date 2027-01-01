@@ -36,7 +36,7 @@ export function normalizeConfig(input = {}) {
   // 允许自建 NAS 的私网地址，但拦截本机回环与云元数据地址（SSRF）
   assertSafeRemoteUrl(url, { allowHttp: true, allowPrivate: true, label: 'WebDAV 地址' });
   const dir = normalizeDir(input.dir);
-  const keep = Math.min(50, Math.max(1, parseInt(input.keep, 10) || 10));
+  const keep = Math.min(50, Math.max(1, parseInt(input.keep, 10) || 30));
   return {
     url,
     username: String(input.username || '').trim(),
@@ -66,6 +66,16 @@ export function davUrl(cfg, name = '') {
   if (!segments.length) return `${cfg.url}/`;
   const path = segments.map((p) => encodeURIComponent(p)).join('/');
   return `${cfg.url}/${path}${name ? '' : '/'}`;
+}
+
+/**
+ * 备份目录的完整 URL（不带尾斜杠）。
+ * 后台已不再单独暴露“远程目录”，渲染旧配置时用它把 url + dir 合并回填到地址框，
+ * 用户保存后 dir 清空、完整路径落在 url，访问路径保持不变。
+ */
+export function directoryUrl(cfg) {
+  if (!cfg) return '';
+  return davUrl({ url: cfg.url || '', dir: cfg.dir || '' }, '').replace(/\/+$/, '');
 }
 
 /** MKCOL 用的相对地址（相对站点根，不含 cfg.dir） */

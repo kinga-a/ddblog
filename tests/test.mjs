@@ -1128,7 +1128,7 @@ await test('备份页：统计、导出、导入与 WebDAV 表单齐全', async 
   assert.equal(res.status, 200);
   const html = await res.text();
   for (const needle of [
-    '备份恢复', 'backup-stats', '下载备份文件', '从文件恢复',
+    '备份恢复', 'backup-stats', '下载备份', '从文件恢复',
     'webdav-save', 'webdav-test', 'webdav-put', 'backup?export=1',
   ]) {
     assert.ok(html.includes(needle), `备份页缺少 ${needle}`);
@@ -1360,9 +1360,9 @@ await test('站点设置：开关组件渲染、三段常展开无折叠、保�
   const html = await call('GET', '/admin/settings').then((r) => r.text());
   assert.ok(html.includes('class="switch"'), '开关应渲染为切换组件');
   assert.ok(!/<select name="j_JCommentStatus"/.test(html), '评论功能开关不应再是下拉（头像源等真下拉除外）');
-  assert.equal((html.match(/class="settings-panel__head"/g) || []).length, 3, '站点基础/侧边栏/首页轮播应常展开');
+  assert.equal((html.match(/class="settings-panel__head"/g) || []).length, 3, '站点基础/侧边栏/轮播与广告应常展开');
   assert.ok(!/<details class="fold fold--in"/.test(html), '站点设置不再使用折叠组件');
-  for (const title of ['站点基础', '侧边栏', '首页轮播']) {
+  for (const title of ['站点基础', '侧边栏', '轮播与广告']) {
     assert.ok(html.includes(`class="settings-panel__head">${title}`), `缺少板块：${title}`);
   }
   // 模拟浏览器提交开关：关 = 只有隐藏域 off；开 = off 后再跟 on（entries 顺序合并，后者胜出）
@@ -1429,7 +1429,7 @@ await test('消息通知：系统导航有独立入口，事件设置可保存',
 
 await test('仪表盘：站点概览带 GitHub 仓库链接；危险操作走自定义确认弹窗', async () => {
   const dash = await call('GET', '/admin').then((r) => r.text());
-  assert.ok(dash.includes('https://github.com/kinga-a/ddeobog'), '概览应有项目仓库地址');
+  assert.ok(dash.includes('https://github.com/kinga-a/ddblog'), '概览应有项目仓库地址');
   assert.ok(dash.includes('fa-github'), '仓库链接应带 GitHub 图标');
   assert.ok(dash.includes('ui-modal'), '页面应带自定义确认弹窗');
   const posts = await call('GET', '/admin/posts').then((r) => r.text());

@@ -7,10 +7,18 @@ import { verifyTotpCounter } from '../../auth/totp.js';
 import { checkLoginLocked, recordLoginFailure, clearLoginFailures, clientIp, LOGIN_MAX_ATTEMPTS, LOGIN_LOCK_MS, PENDING_TOTP_TTL_MS } from './shared.js';
 import { shortHash } from '../../security.js';
 import { scheduleNotification } from '../../notifications.js';
+import { ADMIN_CSS_VERSION } from './layout.js';
 
-export async function loginSuccess(db, user) {
+export async function loginSuccess(db, user, ctx = null) {
   const token = await db.createSession(user.uid, CONFIG.SESSION_TTL);
   try { await db.updateUser(user.uid, { logged: Math.floor(Date.now() / 1000) }); } catch { /* 记录登录时间失败不阻断登录 */ }
+  // 登录成功通知（默认关闭，按需开启）；ctx 缺失时静默跳过
+  if (ctx) {
+    scheduleNotification(ctx, 'login_success', {
+      username: user.name,
+      ipHash: shortHash(clientIp(ctx.request, ctx.env)),
+    });
+  }
   return new Response(null, {
     status: 302,
     headers: { Location: '/admin', 'Set-Cookie': sessionCookie(token) },
@@ -20,7 +28,7 @@ export async function loginSuccess(db, user) {
 export function loginPage(ctx, { error = '', totp = false, pendingToken = '', name = '', captcha = null } = {}) {
   const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>登录 - ${esc(ctx.options.title)}</title>
-  <link rel="stylesheet" href="/usr/themes/5iblog/assets/css/admin.css?v=${CONFIG.VERSION}">
+  <link rel="stylesheet" href="/usr/themes/5iblog/assets/css/admin.css?v=${ADMIN_CSS_VERSION}">
   <link rel="icon" href="${esc(ctx.options.blog?.JFavicon || '/usr/themes/5iblog/assets/img/favicon.ico')}">
   <meta name="color-scheme" content="light dark">
   <script>(function(){try{var t=localStorage.getItem('admin-theme');var d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.setAttribute('data-admin-theme', t || (d?'dark':'light'));}catch(e){}})();</script>
@@ -44,7 +52,7 @@ export function loginPage(ctx, { error = '', totp = false, pendingToken = '', na
       </div>` : ''}
       <button type="submit" name="step" value="password">登录</button>
     </form>`}
-    <div class="tip">5iblog on EdgeOne · 安全登录</div>
+    <div class="tip">5iblog · 安全登录</div>
   </div>
   <script>(function(){var btn=document.querySelector('[data-captcha-refresh]');if(!btn)return;btn.addEventListener('click',function(){btn.disabled=true;fetch('/admin/captcha',{headers:{'Accept':'application/json'},cache:'no-store'}).then(function(r){return r.json();}).then(function(j){if(!j||j.ok===0)throw new Error((j&&j.msg)||'刷新失败');var box=document.querySelector('.captcha-visual');if(box)box.innerHTML=j.svg;var t=document.querySelector('input[name="captcha_token"]');if(t)t.value=j.token;var i=document.querySelector('input[name="captcha"]');if(i){i.value='';i.focus();}}).catch(function(){btn.textContent='稍后再试';setTimeout(function(){btn.textContent='换一张';},1500);}).finally(function(){btn.disabled=false;});});})();</script>
 </body></html>`;
@@ -100,7 +108,7 @@ export async function completeTotpLogin(ctx, form) {
   if (matched > lastUsed) await db.kv.putJSON(usedKey, matched);
   await db.kv.delete(`pending:${pending}`);
   await db.kv.delete(failKey);
-  return loginSuccess(db, user);
+  return loginSuccess(db, user, ctx);
 }
 
 export async function startPasswordLogin(ctx, form) {
@@ -156,5 +164,5 @@ export async function startPasswordLogin(ctx, form) {
     await db.kv.putJSON(`pending:${pending}`, { uid: user.uid, exp: Date.now() + PENDING_TOTP_TTL_MS });
     return loginPage(ctx, { totp: true, pendingToken: pending });
   }
-  return loginSuccess(db, user);
+  return loginSuccess(db, user, ctx);
 }

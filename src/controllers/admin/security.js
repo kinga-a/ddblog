@@ -26,9 +26,9 @@ export async function securityPage(ctx) {
     totpSection = `<div class="msg ok">两步验证已开启</div>
     <form method="post" action="/admin/security">
       <input type="hidden" name="op" value="disable">
-      <div class="item"><label>输入当前动态码以关闭两步验证</label><input type="text" name="totp" pattern="\\d{6}" required autocomplete="one-time-code"></div>
-      <div class="form-actions">
-        <button class="btn danger" type="submit">关闭两步验证</button>
+      <div class="inline-field-bar">
+        <div class="item"><label>输入当前动态码以关闭两步验证</label><input type="text" name="totp" pattern="\\d{6}" required autocomplete="one-time-code" placeholder="6 位动态码"></div>
+        <button class="btn danger" type="submit">关闭验证</button>
       </div>
     </form>`;
   } else if (step === 'bind') {
@@ -44,16 +44,19 @@ export async function securityPage(ctx) {
     <h2 class="card__title qr-title">第二步：输入动态码确认绑定</h2>
     <form method="post" action="/admin/security">
       <input type="hidden" name="op" value="enable">
-      <div class="item"><label>6 位动态码</label><input type="text" name="totp" pattern="\\d{6}" required autofocus autocomplete="one-time-code"></div>
-      <div class="form-actions">
-        <button class="btn primary" type="submit">确认开启</button>
+      <div class="inline-field-bar">
+        <div class="item"><label>6 位动态码</label><input type="text" name="totp" pattern="\\d{6}" required autofocus autocomplete="one-time-code" placeholder="输入 6 位数字"></div>
+        <button class="btn primary" type="submit"><i class="fa fa-check" aria-hidden="true"></i>确认开启</button>
       </div>
     </form>`;
   } else {
-    totpSection = `<p class="card__intro">
-      开启后，登录时除密码外还需输入动态验证码（TOTP，RFC 6238），<br>即使密码泄露也无法登录后台。</p>
-    <div class="form-actions form-actions--start">
-      <a class="btn primary" href="/admin/security?step=bind">开启两步验证</a>
+    totpSection = `<div class="inline-card-row">
+      <div class="inline-card-row__body">
+        <p class="card__intro">开启后，登录时除密码外还需输入动态验证码（TOTP，RFC 6238），即使密码泄露也无法登录后台。</p>
+      </div>
+      <div class="inline-card-row__action">
+        <a class="btn primary" href="/admin/security?step=bind">开启验证</a>
+      </div>
     </div>`;
   }
 
@@ -310,19 +313,21 @@ export async function securityPage(ctx) {
       <span>${tokenLen ? `${tokenLen} 位` : '无令牌'}${hasHash ? ' · 已加密存储' : ''}</span>
     </div>
     <div class="mcp-card__ops">
-      <button class="btn sm primary" type="button" data-mcp-open="${esc(server.id)}">
-        <i class="fa fa-pencil" aria-hidden="true"></i>
-        编辑配置
-      </button>
-      <form method="post" action="/admin/security" data-confirm="重新生成后旧令牌立即失效，确定继续？">
-        <input type="hidden" name="op" value="mcp-generate">
-        <input type="hidden" name="id" value="${esc(server.id)}">
-        <button class="btn sm" type="submit">重新生成</button>
-      </form>
+      <div class="mcp-card__ops-main">
+        <button class="btn sm" type="button" data-mcp-open="${esc(server.id)}">
+          <i class="fa fa-pencil" aria-hidden="true"></i>
+          编辑配置
+        </button>
+        <form method="post" action="/admin/security" data-confirm="重新生成后旧令牌立即失效，确定继续？">
+          <input type="hidden" name="op" value="mcp-generate">
+          <input type="hidden" name="id" value="${esc(server.id)}">
+          <button class="btn sm" type="submit">重新生成</button>
+        </form>
+      </div>
       <form method="post" action="/admin/security" data-confirm="确定删除这个 MCP 令牌？">
         <input type="hidden" name="op" value="mcp-delete">
         <input type="hidden" name="id" value="${esc(server.id)}">
-        <button class="btn sm danger" type="submit">删除</button>
+        <button class="btn sm danger-ghost" type="submit">删除</button>
       </form>
     </div>
   </div>
@@ -352,7 +357,10 @@ export async function securityPage(ctx) {
         <h2 class="card__title">MCP 服务</h2>
         <p class="card__intro">为不同客户端创建独立令牌，任一启用令牌都可访问同一端点。</p>
       </div>
-      <span class="mcp-count">${mcpServers.length} 个令牌 · ${mcpEnabledCount} 个启用</span>
+      <div class="card-head-actions">
+        <span class="mcp-count">${mcpServers.length} 个令牌 · ${mcpEnabledCount} 个启用</span>
+        <button type="button" class="btn sm primary" data-mcp-add><i class="fa fa-plus" aria-hidden="true"></i>新增令牌</button>
+      </div>
     </div>
     <div class="mcp-endpoint">
       <div class="mcp-endpoint__main">
@@ -360,8 +368,7 @@ export async function securityPage(ctx) {
         <code>${esc(mcpEndpoint)}/mcp</code>
       </div>
       <div class="mcp-endpoint__ops">
-        <button type="button" class="btn sm" data-copy="${esc(mcpEndpoint)}/mcp">复制</button>
-        <button type="button" class="btn sm primary" data-mcp-add>新增令牌</button>
+        <button type="button" class="btn sm" data-copy="${esc(mcpEndpoint)}/mcp"><i class="fa fa-copy" aria-hidden="true"></i>复制</button>
       </div>
     </div>
     ${addDialog}
@@ -404,13 +411,15 @@ export async function securityPage(ctx) {
         <h2 class="card__title">评论防护</h2>
         <p class="card__intro">蜜罐、内容去重与频率限制；管理员与文章作者不受去重和限流影响。</p>
       </div>
-      <span class="mcp-count">${secConfig.rateLimit} 条 / ${Math.round(secConfig.rateWindow / 60)} 分钟</span>
+      <div class="card-head-actions">
+        <span class="mcp-count">${secConfig.rateLimit} 条 / ${Math.round(secConfig.rateWindow / 60)} 分钟</span>
+        ${events.length ? `<form method="post" action="/admin/security" data-confirm="确定清空全部拦截记录？">
+          <input type="hidden" name="op" value="clear-security-events">
+          <button class="btn sm danger-ghost" type="submit"><i class="fa fa-trash-o" aria-hidden="true"></i>清空记录</button>
+        </form>` : ''}
+      </div>
     </div>
-    ${events.length ? `<table><thead><tr><th scope="col">类型</th><th scope="col">文章</th><th scope="col">指纹</th><th scope="col">时间</th></tr></thead><tbody>${eventRows}</tbody></table>
-      <form method="post" action="/admin/security" data-confirm="确定清空全部拦截记录？">
-        <input type="hidden" name="op" value="clear-security-events">
-        <button class="btn sm danger" type="submit">清空记录</button>
-      </form>` : '<p class="hint">最近没有拦截记录。</p>'}
+    ${events.length ? `<table><thead><tr><th scope="col">类型</th><th scope="col">文章</th><th scope="col">指纹</th><th scope="col">时间</th></tr></thead><tbody>${eventRows}</tbody></table>` : '<p class="hint">最近没有拦截记录。</p>'}
   </div>`;
 
   const body = `${MSG(ctx)}
@@ -426,8 +435,11 @@ export async function securityPage(ctx) {
         <div class="item"><label>新密码（至少 8 位）</label><input type="password" name="password" required minlength="8" autocomplete="new-password"></div>
         <div class="item"><label>确认新密码</label><input type="password" name="password2" required minlength="8" autocomplete="new-password"></div>
       </div>
-      <div class="form-actions">
-        <button class="btn primary" type="submit">修改密码</button>
+      <div class="form-actions form-actions--split">
+        <span class="form-actions__lead">新密码至少 8 位，建议混合字母与数字。</span>
+        <div class="form-actions__btns">
+          <button class="btn primary" type="submit"><i class="fa fa-check" aria-hidden="true"></i>修改密码</button>
+        </div>
       </div>
     </form>
   </div>

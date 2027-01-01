@@ -14,6 +14,7 @@ import { resetOrCreateAdmin } from '../auth/reset.js';
 import { escapeHtml } from '../render/markdown.js';
 import { clearSessionCookie, sameOrigin } from '../auth/session.js';
 import { readSecurityConfig, resolveClientIp, shortHash } from '../security.js';
+import { scheduleNotification } from '../notifications.js';
 
 const MAX_FAILS = 5;
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
@@ -104,6 +105,8 @@ export async function handleAdminReset(ctx) {
 
   await resetOrCreateAdmin(db, { name, password });
   await db.kv.delete(failKey);
+  // 账号接管级敏感操作：重置成功即通知（默认开启）
+  scheduleNotification(ctx, 'emergency_reset', { username: name, ipHash: shortHash(ip) });
 
   return new Response(null, {
     status: 302,
