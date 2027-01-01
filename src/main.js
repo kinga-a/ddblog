@@ -16,6 +16,7 @@ import { setOwoMap } from './render/theme-5iblog.js';
 import { BLOG_DEFAULTS } from './render/theme-defaults.js';
 import owoJson from './owo.js';
 import { createRequestLogger, createRequestId, requestMeta, safePath } from './logging.js';
+import { handlePgPing } from './pg-ping.js';
 import {
   applySecurityHeaders,
   checkAdminAllowList,
@@ -68,6 +69,10 @@ export default async function onRequest(context) {
         }));
       }
     }
+
+    // 临时 PG 地域延迟探针（LOG_SINK_TOKEN 鉴权，不依赖业务库初始化）
+    const pgPing = await handlePgPing(request, env);
+    if (pgPing) return done(pgPing);
 
     const db = env?.__database || (await createDatabase(env));
     requestDb = db;
