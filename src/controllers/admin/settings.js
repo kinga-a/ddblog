@@ -124,9 +124,7 @@ export async function settingsPage(ctx) {
   </form>
   </div>
   <div class="settings-actions">
-    <span class="settings-actions__hint">修改完成后点击保存生效</span>
     <div class="settings-actions__btns">
-      <button class="btn" type="reset" form="settings-form">重置更改</button>
       <button class="btn primary" type="submit" form="settings-form"><i class="fa fa-check" aria-hidden="true"></i>保存设置</button>
     </div>
   </div>

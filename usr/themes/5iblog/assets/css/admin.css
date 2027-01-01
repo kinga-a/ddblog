@@ -2037,8 +2037,13 @@ body.ui-modal-open { overflow: hidden; }
 .admin-theme-toggle:hover { color: var(--accent-ink); border-color: var(--accent-line); background: var(--surface-2); }
 .admin-theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (min-width: 1081px) {
-  /* PC：放进侧栏右上角，紧邻品牌区（侧栏 240 宽，按钮靠右内嵌） */
-  .admin-theme-toggle { top: 20px; left: 188px; right: auto; }
+  /* PC：固定在侧栏右上角，与品牌头像行垂直居中、与侧栏右内边距对齐。
+     侧栏 margin 12、border 1、padding 12、宽 var(--side-w)，按钮 40×40。 */
+  .admin-theme-toggle {
+    top: calc(12px + 1px + 12px);
+    left: calc(12px + var(--side-w) - 1px - 12px - 40px);
+    right: auto;
+  }
 }
 @media (min-width: 761px) and (max-width: 1080px) {
   .admin-theme-toggle { top: 22px; right: 32px; }
@@ -3533,19 +3538,14 @@ td.col-actions {
   bottom: calc(20px + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 10px 8px 16px;
+  gap: 8px;
+  padding: 6px;
   border: 1px solid color-mix(in srgb, var(--control-border) 40%, var(--line));
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: var(--sh-2);
-}
-.settings-actions__hint {
-  font-size: 12px;
-  color: var(--ink-3);
-  white-space: nowrap;
 }
 .settings-actions__btns {
   display: inline-flex;
@@ -3664,9 +3664,6 @@ td.col-actions {
     bottom: calc(12px + env(safe-area-inset-bottom));
     justify-content: space-between;
     padding: 8px 10px;
-  }
-  .settings-actions__hint {
-    display: none;
   }
   .settings-actions__btns {
     width: 100%;
@@ -3914,15 +3911,12 @@ td.col-actions {
     font-size: 13px;
   }
 
-  /* 站点设置底部悬浮栏：隐藏桌面提示，双按钮等宽易点 */
+  /* 站点设置底部悬浮栏：移动端保存按钮全宽易点 */
   .settings-actions {
     left: max(12px, env(safe-area-inset-left));
     right: max(12px, env(safe-area-inset-right));
     bottom: calc(12px + env(safe-area-inset-bottom));
     padding: 8px;
-  }
-  .settings-actions__hint {
-    display: none;
   }
   .settings-actions__btns {
     width: 100%;

@@ -3,7 +3,7 @@ import { escapeHtml as esc } from '../../render/markdown.js';
 import { avatarUrl } from '../../render/html.js';
 
 // 后台样式在同一应用版本内也可能迭代；变更 admin.css 时更新此后缀，避免浏览器继续使用旧缓存。
-export const ADMIN_CSS_VERSION = `${CONFIG.VERSION}-mobile-fix3`;
+export const ADMIN_CSS_VERSION = `${CONFIG.VERSION}-mobile-fix4`;
 
 /** 后台布局：导航、顶部栏、主题切换、SPA 导航、确认弹窗、提示 toast */
 export function adminLayout(ctx, { title, active = '', body = '' }) {
