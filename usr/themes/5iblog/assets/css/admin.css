@@ -408,9 +408,12 @@ td {
   vertical-align: middle;
 }
 
-tbody tr { transition: background .18s var(--ease-out), box-shadow .18s var(--ease-out); }
-tbody tr:hover { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+tbody tr { transition: background .18s var(--ease-out); }
+tbody tr:hover { background: var(--surface-2); }
 tbody tr:hover td { background: var(--surface-2); }
+/* 行悬停强调条画在首列单元格自身的内阴影上，避免被 td 不透明背景遮盖而只闪一下；窄屏卡片布局在下方媒体查询中关闭 */
+tbody td:first-child { transition: box-shadow .18s var(--ease-out); }
+tbody tr:hover td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 tbody tr:last-child td { border-bottom: 0; }
 
 /* 表格操作列：按钮并排、间距一致 */
@@ -2303,6 +2306,8 @@ body.auth {
   .card table td[data-label] { display: flex; align-items: flex-start; gap: 10px; }
   .card table td[data-label="ID"] { display: none; }
   .card table td[data-label="评论"] { display: none; }
+  /* 卡片模式不使用桌面表格的行首悬停竖条 */
+  .card table tr:hover td:first-child { box-shadow: none; }
   .card table td[data-label]::before {
     content: attr(data-label);
     flex: 0 0 68px;
