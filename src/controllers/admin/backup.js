@@ -110,7 +110,7 @@ export async function backupPage(ctx) {
           <label class="check-inline"><input type="checkbox" name="compress" value="1" checked> gzip 压缩（推荐，备份更小、导入更快）</label>
         </div>
         <div class="form-actions__btns">
-          <button class="btn primary" type="submit"><i class="fa fa-download" aria-hidden="true"></i>下载备份文件</button>
+          <button class="btn primary" type="submit"><i class="fa fa-download" aria-hidden="true"></i>下载备份</button>
         </div>
       </div>
       <p class="hint">填写密码会导出 AES-256-GCM 加密备份，恢复时需要同一密码。包含文章正文、页面、分类、标签、评论、索引、站点配置与用户；不含附件二进制、会话、密码哈希、2FA 密钥与 WebDAV 密码。恢复后凭据沿用本机；换机恢复时，本地可运行 <code>node --experimental-sqlite scripts/reset-password.mjs --user admin</code>，Edge 部署请在环境中设置 <code>ADMIN_RESET_TOKEN</code> 后访问 <code>/admin/reset</code> 重置密码。</p>

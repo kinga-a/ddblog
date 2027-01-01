@@ -1116,7 +1116,7 @@ await test('备份页：统计、导出、导入与 WebDAV 表单齐全', async 
   assert.equal(res.status, 200);
   const html = await res.text();
   for (const needle of [
-    '备份恢复', 'backup-stats', '下载备份文件', '从文件恢复',
+    '备份恢复', 'backup-stats', '下载备份', '从文件恢复',
     'webdav-save', 'webdav-test', 'webdav-put', 'backup?export=1',
   ]) {
     assert.ok(html.includes(needle), `备份页缺少 ${needle}`);

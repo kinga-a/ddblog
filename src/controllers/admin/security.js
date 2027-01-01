@@ -28,7 +28,7 @@ export async function securityPage(ctx) {
       <input type="hidden" name="op" value="disable">
       <div class="inline-field-bar">
         <div class="item"><label>输入当前动态码以关闭两步验证</label><input type="text" name="totp" pattern="\\d{6}" required autocomplete="one-time-code" placeholder="6 位动态码"></div>
-        <button class="btn danger" type="submit">关闭两步验证</button>
+        <button class="btn danger" type="submit">关闭验证</button>
       </div>
     </form>`;
   } else if (step === 'bind') {
@@ -55,7 +55,7 @@ export async function securityPage(ctx) {
         <p class="card__intro">开启后，登录时除密码外还需输入动态验证码（TOTP，RFC 6238），即使密码泄露也无法登录后台。</p>
       </div>
       <div class="inline-card-row__action">
-        <a class="btn primary" href="/admin/security?step=bind">开启两步验证</a>
+        <a class="btn primary" href="/admin/security?step=bind">开启验证</a>
       </div>
     </div>`;
   }

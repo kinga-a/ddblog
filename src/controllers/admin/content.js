@@ -153,10 +153,6 @@ export async function postEditor(ctx, kind) {
   const body = `${MSG(ctx)}
   <div class="page-head">
     <h1>${isNew ? (isPage ? '创建页面' : '撰写文章') : `编辑：${esc(post.title)}`}</h1>
-    <div class="page-head__actions">
-      <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
-      <button class="btn primary" type="submit" form="post-form"><i class="fa fa-check" aria-hidden="true"></i>${isNew ? '发布' : '保存修改'}</button>
-    </div>
   </div>
   <div class="card">
   <form id="post-form" method="post" action="/admin/post">
@@ -230,7 +226,7 @@ export async function postEditor(ctx, kind) {
       <div class="hint">5iblog 主题扩展字段：thumb=封面图、abstract=列表摘要、keywords/description=SEO；mode=links 渲染友链卡片，mode=guestbook 渲染留言墙，mode=about 渲染关于介绍页，mode=archive 渲染文章归档。about/archive/guestbook 建议用于独立页面。</div>
     </div>
     <div class="form-actions form-actions--split">
-      <span class="form-actions__lead">支持 Markdown 语法，页面顶部按钮也可随时保存。</span>
+      <span class="form-actions__lead">支持 Markdown 语法，填写完成后点击右侧按钮保存。</span>
       <div class="form-actions__btns">
         <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
         <button class="btn primary" type="submit"><i class="fa fa-check" aria-hidden="true"></i>${isNew ? '发布' : '保存修改'}</button>

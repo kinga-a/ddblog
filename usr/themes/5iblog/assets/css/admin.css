@@ -3483,6 +3483,7 @@ td.col-actions {
   justify-content: flex-end;
   gap: 8px;
   flex: none;
+  margin-left: auto;
 }
 
 /* 回收站与卡片头部操作 */

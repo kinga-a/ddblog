@@ -229,7 +229,7 @@ export async function notificationsPage(ctx) {
       </div>
       ${groupsHtml}
       <div class="form-actions">
-        <button class="btn primary" type="submit">保存事件设置</button>
+        <button class="btn primary" type="submit">保存通知</button>
       </div>
     </form>
   </section>
