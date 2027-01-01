@@ -27,6 +27,8 @@ const FIELD_LIMITS = {
   ua: 80,
   message: 300,
   stack: 800,
+  // STORAGE_TIMING 的按方法耗时汇总，是嵌套对象，单独序列化后截断
+  storage: 6000,
 };
 
 function json(body, status) {
@@ -48,6 +50,14 @@ function pickFields(record) {
   for (const [key, limit] of Object.entries(FIELD_LIMITS)) {
     const value = record[key];
     if (value === undefined || value === null) continue;
+    if (key === 'storage' && typeof value === 'object') {
+      try {
+        out[key] = JSON.stringify(value).slice(0, limit);
+      } catch {
+        /* 循环引用等无法序列化时忽略该字段 */
+      }
+      continue;
+    }
     out[key] = String(value).slice(0, limit);
   }
   return out;
