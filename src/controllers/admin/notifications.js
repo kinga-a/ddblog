@@ -3,6 +3,7 @@ import { adminLayout } from './layout.js';
 import { MSG, flashNotice, html, redirect, onOffSelect } from './shared.js';
 import {
   NOTIFY_EVENTS,
+  NOTIFY_GROUPS,
   NOTIFY_CHANNEL_LIMIT,
   loadNotificationConfig,
   saveNotificationConfig,
@@ -128,13 +129,21 @@ export async function notificationsPage(ctx) {
   const reopenAdd = queryParams?.get('add') === '1';
   const editDialogId = queryParams?.get('edit') || '';
 
-  const eventRows = NOTIFY_EVENTS.map((event) => `<div class="notify-event">
+  const renderEvent = (event) => `<div class="notify-event">
     <div class="notify-event__text">
       <strong>${esc(event.label)}</strong>
       <span>${esc(event.description)}</span>
     </div>
     ${onOffSelect(`event_${event.key}`, config.events[event.key] ? 'on' : 'off', event.label)}
-  </div>`).join('');
+  </div>`;
+  const groupsHtml = NOTIFY_GROUPS.map((group) => {
+    const rows = NOTIFY_EVENTS.filter((event) => event.group === group.key).map(renderEvent).join('');
+    if (!rows) return '';
+    return `<div class="notify-events-group">
+      <h3 class="notify-events-group__title"><i class="fa ${group.icon}" aria-hidden="true"></i> ${esc(group.label)}</h3>
+      <div class="notify-events">${rows}</div>
+    </div>`;
+  }).join('');
 
   const channels = config.channels.map((channel) => {
     const isBark = channel.type === 'bark';
@@ -218,7 +227,7 @@ export async function notificationsPage(ctx) {
         </div>
         ${onOffSelect('enabled', config.enabled ? 'on' : 'off', '启用消息通知')}
       </div>
-      <div class="notify-events">${eventRows}</div>
+      ${groupsHtml}
       <div class="form-actions form-actions--start">
         <button class="btn primary" type="submit">保存事件设置</button>
       </div>
@@ -241,7 +250,9 @@ export async function notificationsPage(ctx) {
   <section class="card notify-help">
     <h2 class="card__title">发送说明</h2>
     <ul>
-      <li>通知在评论入库、登录保护或内容状态变更后异步发送，渠道超时或失败不会阻断后台操作。</li>
+      <li>通知在评论入库、登录、安全设置变更、内容状态变更或备份执行后异步发送，渠道超时或失败不会阻断后台操作。</li>
+      <li>应急密码重置、备份恢复默认开启（低频高敏感）；新评论/留言、评论异常拦截、登录成功、WebDAV 配置变更默认关闭，按需开启——其中评论异常与登录成功可能较频繁。</li>
+      <li>备份通知只在实际执行备份时发送：周期判断跳过（skipped）不发通知，自动备份失败会按退避策略重试。</li>
       <li>Webhook 请求包含 <code>X-Ddblog-Event</code>、<code>X-Ddblog-Timestamp</code> 和可选的 <code>X-Ddblog-Signature</code>。</li>
       <li>默认不发送密码、Cookie、访问令牌、评论者邮箱等敏感字段；登录来源仅保留短哈希。</li>
       <li>普通编辑保存不会通知，只有发布、下架、删除等状态变化会进入事件规则。</li>

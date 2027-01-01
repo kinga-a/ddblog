@@ -9,6 +9,7 @@ import { normalizeConfig, listBackups, getBackup, deleteBackup, testConnection }
 import { loadBackupSettings, runWebdavBackup, STATE_OPTION } from '../../backup-runner.js';
 import { normalizeSchedule, nextRunAt, formatInTz } from '../../backup-schedule.js';
 import { credentialSecret, encryptSecret } from '../../backup-secrets.js';
+import { scheduleNotification } from '../../notifications.js';
 
 /** 文件大小友好显示（与后台其它页一致） */
 function formatBytes(n) {
@@ -440,6 +441,7 @@ export async function backupAction(ctx) {
         }
       }
       const { written } = await importBackup(db, obj, { mode });
+      scheduleNotification(ctx, 'backup_restore', { source: '文件', mode, written });
       return done(`已恢复 ${written} 项数据`);
     }
 
@@ -458,6 +460,15 @@ export async function backupAction(ctx) {
       await db.setOption(STATE_OPTION, {
         ...state,
         nextRunAt: nextRunAt(cfg.schedule, Date.now(), state.lastSuccessAt || 0),
+      });
+      // 配置变更通知（默认关闭）；只带主机名/目录等非敏感字段，不含密码
+      let host = '';
+      try { host = new URL(cfg.url).host; } catch { /* URL 非法时忽略 */ }
+      scheduleNotification(ctx, 'webdav_config_changed', {
+        host,
+        dir: cfg.dir || '',
+        keep: cfg.keep,
+        enabled: !!(cfg.schedule && cfg.schedule.enabled),
       });
       return done('WebDAV 配置已保存');
     }
@@ -508,6 +519,7 @@ export async function backupAction(ctx) {
       }
       const mode = form.get('mode') === 'replace' ? 'replace' : 'merge';
       const { written } = await importBackup(db, obj, { mode });
+      scheduleNotification(ctx, 'backup_restore', { source: 'WebDAV', mode, written, fileName: name });
       return done(`已从 ${name} 恢复 ${written} 项数据`);
     }
 

@@ -607,6 +607,7 @@ async function handleCommentPost(ctx) {
   // 蜜罐：非空即视为自动提交。响应与待审一致，不写库、不暴露拦截信号。
   if (hasHoneypotValue(form)) {
     await recordSecurityEvent(db, { type: 'honeypot', cid, request, mail: guardMail, config });
+    scheduleNotification(ctx, 'comment_abuse', { kind: 'honeypot', cid, postTitle: post.title || '' });
     return commentNotice();
   }
 
@@ -623,12 +624,14 @@ async function handleCommentPost(ctx) {
     const dup = await checkCommentDuplicate(db, { cid, mail: guardMail, text, config });
     if (dup.duplicate) {
       await recordSecurityEvent(db, { type: 'duplicate', cid, request, mail: guardMail, config });
+      scheduleNotification(ctx, 'comment_abuse', { kind: 'duplicate', cid, postTitle: post.title || '' });
       return commentNotice();
     }
     const identity = await commentIdentity({ cid, request, mail: guardMail, config });
     const rate = await checkCommentRate(db, identity, config);
     if (rate.limited) {
       await recordSecurityEvent(db, { type: 'rate', cid, request, mail: guardMail, config });
+      scheduleNotification(ctx, 'comment_abuse', { kind: 'rate', cid, postTitle: post.title || '' });
       return commentNotice();
     }
     rateKey = rate.key;
@@ -664,6 +667,18 @@ async function handleCommentPost(ctx) {
       excerpt: plainExcerpt(text, 180),
       type: post.type || 'post',
       slug: post.slug || '',
+    });
+  } else if (!privileged) {
+    // 自动通过的访客评论/留言（含便签墙）；管理员与作者本人直发不通知
+    scheduleNotification(ctx, 'new_comment', {
+      coid: comment?.coid || 0,
+      cid,
+      author: comment?.author || author,
+      postTitle: post.title || '',
+      excerpt: plainExcerpt(text, 180),
+      type: post.type || 'post',
+      slug: post.slug || '',
+      guestbook: wallEnabled,
     });
   }
 

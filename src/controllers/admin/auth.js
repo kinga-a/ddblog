@@ -8,9 +8,16 @@ import { checkLoginLocked, recordLoginFailure, clearLoginFailures, clientIp, LOG
 import { shortHash } from '../../security.js';
 import { scheduleNotification } from '../../notifications.js';
 
-export async function loginSuccess(db, user) {
+export async function loginSuccess(db, user, ctx = null) {
   const token = await db.createSession(user.uid, CONFIG.SESSION_TTL);
   try { await db.updateUser(user.uid, { logged: Math.floor(Date.now() / 1000) }); } catch { /* 记录登录时间失败不阻断登录 */ }
+  // 登录成功通知（默认关闭，按需开启）；ctx 缺失时静默跳过
+  if (ctx) {
+    scheduleNotification(ctx, 'login_success', {
+      username: user.name,
+      ipHash: shortHash(clientIp(ctx.request, ctx.env)),
+    });
+  }
   return new Response(null, {
     status: 302,
     headers: { Location: '/admin', 'Set-Cookie': sessionCookie(token) },
@@ -100,7 +107,7 @@ export async function completeTotpLogin(ctx, form) {
   if (matched > lastUsed) await db.kv.putJSON(usedKey, matched);
   await db.kv.delete(`pending:${pending}`);
   await db.kv.delete(failKey);
-  return loginSuccess(db, user);
+  return loginSuccess(db, user, ctx);
 }
 
 export async function startPasswordLogin(ctx, form) {
@@ -156,5 +163,5 @@ export async function startPasswordLogin(ctx, form) {
     await db.kv.putJSON(`pending:${pending}`, { uid: user.uid, exp: Date.now() + PENDING_TOTP_TTL_MS });
     return loginPage(ctx, { totp: true, pendingToken: pending });
   }
-  return loginSuccess(db, user);
+  return loginSuccess(db, user, ctx);
 }

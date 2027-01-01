@@ -15,6 +15,7 @@ import { exportBackup, backupFileName } from './backup.js';
 import { encryptBackup } from './backup-crypto.js';
 import { normalizeSchedule, evaluateSchedule, nextRunAt, RETRY_BACKOFF_MS } from './backup-schedule.js';
 import { credentialSecret, resolveSecret } from './backup-secrets.js';
+import { dispatchNotification } from './notifications.js';
 
 export const STATE_OPTION = 'backup:webdav-state';
 export const LOCK_TTL_MS = 5 * 60 * 1000;
@@ -31,6 +32,21 @@ function randomHex(bytes) {
 /** 带随机后缀的备份文件名，避免同秒重试/并发互相覆盖 */
 export function autoBackupFileName(now = Date.now()) {
   return backupFileName(new Date(now)).replace(/\.json$/, `-${randomHex(4)}.json`);
+}
+
+/**
+ * 尽力发送备份通知：复用消息通知渠道与事件开关。
+ * 通知失败绝不影响备份结果；dispatchNotification 内部已吞掉渠道异常并带超时，
+ * 这里再包一层兜底。await 保证 Cron/手动两种上下文都能在响应前发完。
+ */
+async function notifyBackup(db, env, meta, event, payload) {
+  try {
+    await dispatchNotification(db, event, payload, {
+      env,
+      siteUrl: meta.primaryUrl || '',
+      siteName: meta.title || '',
+    });
+  } catch { /* 通知失败不影响备份 */ }
 }
 
 /**
@@ -148,6 +164,12 @@ export async function runWebdavBackup({ db, env, meta = {}, reason = 'schedule',
     const payload = conn.backupPassword ? await encryptBackup(backup, conn.backupPassword) : backup;
     fileName = autoBackupFileName(now);
     await putBackup(conn, fileName, JSON.stringify(payload));
+    // 上传成功即通知（含后续状态写失败的 stateWarning 情形）；默认关闭，按事件开关决定是否外发
+    await notifyBackup(db, env, meta, 'backup_success', {
+      fileName,
+      trigger: reason,
+      counts: backup.counts || {},
+    });
 
     // ---- 保留清理：只删程序生成的文件；清理失败不算备份失败 ----
     let lastCleanup = { at: Date.now(), removed: 0, error: '' };
@@ -211,6 +233,8 @@ export async function runWebdavBackup({ db, env, meta = {}, reason = 'schedule',
     } catch (stateErr) {
       console.error('[backup] 失败状态写入失败:', stateErr?.message || stateErr);
     }
+    // 备份执行失败通知（默认开启）；skipped/未配置等前置返回不触发
+    await notifyBackup(db, env, meta, 'backup_failed', { error: message, trigger: reason });
     console.error('[backup] 备份执行失败:', message);
     return { ok: false, status: 422, error: message };
   }
