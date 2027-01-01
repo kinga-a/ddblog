@@ -3,7 +3,7 @@ import { escapeHtml as esc } from '../../render/markdown.js';
 import { avatarUrl } from '../../render/html.js';
 
 // 后台样式在同一应用版本内也可能迭代；变更 admin.css 时更新此后缀，避免浏览器继续使用旧缓存。
-const ADMIN_CSS_VERSION = `${CONFIG.VERSION}-mcp-modal1`;
+export const ADMIN_CSS_VERSION = `${CONFIG.VERSION}-mobile-fix1`;
 
 /** 后台布局：导航、顶部栏、主题切换、SPA 导航、确认弹窗、提示 toast */
 export function adminLayout(ctx, { title, active = '', body = '' }) {
@@ -27,15 +27,16 @@ export function adminLayout(ctx, { title, active = '', body = '' }) {
     ]],
   ];
   const foot = [
-    ['login', '查看站点', 'fa-external-link'],
+    ['site', '查看站点', 'fa-external-link'],
     ['logout', '退出登录', 'fa-sign-out'],
   ];
   // 编辑器传入的 active 是 post/page，高亮归到对应的管理页
   const activeKey = active === 'post' ? 'posts' : active === 'page' ? 'pages' : active;
   const renderLink = ([slug, label, icon]) => {
-    const href = slug === 'login' ? '/' : `/admin/${slug}`;
+    const href = slug === 'site' ? '/' : `/admin/${slug}`;
+    const target = slug === 'site' ? ' target="_blank" rel="noopener"' : '';
     const cls = activeKey === slug ? ' class="active"' : '';
-    return `<a${cls} href="${href}"><i class="fa ${icon}" aria-hidden="true"></i>${label}</a>`;
+    return `<a${cls} href="${href}"${target}><i class="fa ${icon}" aria-hidden="true"></i>${label}</a>`;
   };
   const menu =
     groups

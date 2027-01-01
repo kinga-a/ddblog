@@ -17,25 +17,31 @@ export async function postsList(ctx) {
     <td data-label="状态"><span class="badge ${p.status === 'publish' ? 'green' : p.status === 'hidden' ? 'yellow' : ''}">${p.status === 'publish' ? '公开' : p.status === 'hidden' ? '隐藏' : p.status}</span></td>
     <td data-label="评论">${p.commentsNum || 0}</td>
     <td data-label="时间">${new Date(p.created * 1000).toLocaleString('zh-CN')}</td>
-    <td>
-      <a class="btn sm" href="/admin/post?cid=${p.cid}">编辑</a>
-      <form method="post" action="/admin/delete" style="display:inline" data-confirm="确定删除该文章？">
-        <input type="hidden" name="cid" value="${p.cid}">
-        <button class="btn sm danger" type="submit">删除</button>
-      </form>
+    <td data-label="操作" class="col-actions">
+      <div class="row-actions">
+        <a class="btn sm" href="/admin/post?cid=${p.cid}">编辑</a>
+        <form method="post" action="/admin/delete" data-confirm="确定删除该文章？">
+          <input type="hidden" name="cid" value="${p.cid}">
+          <button class="btn sm danger-ghost" type="submit">删除</button>
+        </form>
+      </div>
     </td>
   </tr>`
     )
     .join('');
   const pager = list.pages > 1
-    ? `<p class="hint">第 ${list.page} / ${list.pages} 页
-      ${list.page > 1 ? `<a href="?page=${list.page - 1}">上一页</a>` : ''}
-      ${list.page < list.pages ? `<a href="?page=${list.page + 1}">下一页</a>` : ''}</p>`
+    ? `<nav class="pager" aria-label="分页">
+      <span class="pager__info">第 ${list.page} / ${list.pages} 页 · 共 ${list.total} 篇</span>
+      <div class="pager__ops">
+        ${list.page > 1 ? `<a class="btn sm" href="?page=${list.page - 1}"><i class="fa fa-angle-left" aria-hidden="true"></i>上一页</a>` : '<button class="btn sm" type="button" disabled><i class="fa fa-angle-left" aria-hidden="true"></i>上一页</button>'}
+        ${list.page < list.pages ? `<a class="btn sm" href="?page=${list.page + 1}">下一页<i class="fa fa-angle-right" aria-hidden="true"></i></a>` : '<button class="btn sm" type="button" disabled>下一页<i class="fa fa-angle-right" aria-hidden="true"></i></button>'}
+      </div>
+    </nav>`
     : '';
   const body = `${MSG(ctx)}
-  <div class="page-head"><h1>管理文章（${list.total}）</h1><a class="btn primary" href="/admin/post?type=post"><i class="fa fa-pencil" aria-hidden="true"></i>撰写文章</a></div>
+  <div class="page-head"><h1>管理文章（${list.total}）</h1><div class="page-head__actions"><a class="btn primary" href="/admin/post?type=post"><i class="fa fa-pencil" aria-hidden="true"></i>撰写文章</a></div></div>
   <div class="card">
-    <table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">状态</th><th scope="col">评论</th><th scope="col">发布时间</th><th scope="col">操作</th></tr></thead>
+    <table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">状态</th><th scope="col">评论</th><th scope="col">发布时间</th><th scope="col" class="col-actions">操作</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6">暂无文章</td></tr>'}</tbody></table>
     ${pager}
   </div>`;
@@ -54,30 +60,34 @@ export async function pagesList(ctx) {
     <td data-label="路径"><code>/${esc(p.slug)}/</code></td>
     <td data-label="状态"><span class="badge ${p.status === 'publish' ? 'green' : ''}">${p.status === 'publish' ? '公开' : p.status}</span></td>
     <td data-label="排序"><span class="order-pos">${i + 1}</span></td>
-    <td data-label="操作" class="page-ops">
-      <form method="post" action="/admin/page-order" style="display:inline">
-        <input type="hidden" name="cid" value="${p.cid}">
-        <input type="hidden" name="direction" value="up">
-        <button class="btn sm" type="submit" title="上移" aria-label="上移" ${i === 0 ? 'disabled' : ''}>↑</button>
-      </form>
-      <form method="post" action="/admin/page-order" style="display:inline">
-        <input type="hidden" name="cid" value="${p.cid}">
-        <input type="hidden" name="direction" value="down">
-        <button class="btn sm" type="submit" title="下移" aria-label="下移" ${i === total - 1 ? 'disabled' : ''}>↓</button>
-      </form>
-      <a class="btn sm" href="/admin/page?cid=${p.cid}">编辑</a>
-      <form method="post" action="/admin/delete" style="display:inline" data-confirm="确定删除该页面？">
-        <input type="hidden" name="cid" value="${p.cid}">
-        <button class="btn sm danger" type="submit">删除</button>
-      </form>
+    <td data-label="操作" class="page-ops col-actions">
+      <div class="row-actions">
+        <span class="btn-group" role="group" aria-label="排序">
+          <form method="post" action="/admin/page-order">
+            <input type="hidden" name="cid" value="${p.cid}">
+            <input type="hidden" name="direction" value="up">
+            <button class="btn sm" type="submit" title="上移" aria-label="上移" ${i === 0 ? 'disabled' : ''}>↑</button>
+          </form>
+          <form method="post" action="/admin/page-order">
+            <input type="hidden" name="cid" value="${p.cid}">
+            <input type="hidden" name="direction" value="down">
+            <button class="btn sm" type="submit" title="下移" aria-label="下移" ${i === total - 1 ? 'disabled' : ''}>↓</button>
+          </form>
+        </span>
+        <a class="btn sm" href="/admin/page?cid=${p.cid}">编辑</a>
+        <form method="post" action="/admin/delete" data-confirm="确定删除该页面？">
+          <input type="hidden" name="cid" value="${p.cid}">
+          <button class="btn sm danger-ghost" type="submit">删除</button>
+        </form>
+      </div>
     </td>
   </tr>`
     )
     .join('');
   const body = `${MSG(ctx)}
-  <div class="page-head"><h1>管理页面（${list.total}）</h1><a class="btn primary" href="/admin/page"><i class="fa fa-plus" aria-hidden="true"></i>创建页面</a></div>
+  <div class="page-head"><h1>管理页面（${list.total}）</h1><div class="page-head__actions"><a class="btn primary" href="/admin/page"><i class="fa fa-plus" aria-hidden="true"></i>创建页面</a></div></div>
   <div class="card">
-    <table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">路径</th><th scope="col">状态</th><th scope="col">排序</th><th scope="col">操作</th></tr></thead>
+    <table><thead><tr><th scope="col">ID</th><th scope="col">标题</th><th scope="col">路径</th><th scope="col">状态</th><th scope="col">排序</th><th scope="col" class="col-actions">操作</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6">暂无页面</td></tr>'}</tbody></table>
   </div>`;
   return html(adminLayout(ctx, { title: '管理页面', active: 'pages', body }));
@@ -112,8 +122,8 @@ export async function postTagNames(db, post) {
 export function categoryChecks(cats, selected = []) {
   return cats
     .map(
-      (c) => `<label style="font-weight:400;display:inline-flex;align-items:center;margin-right:14px;gap:4px">
-      <input type="checkbox" name="categories" value="${c.mid}" ${selected.includes(c.mid) ? 'checked' : ''}> ${esc(c.name)}</label>`
+      (c) => `<label class="cat-chip">
+      <input type="checkbox" name="categories" value="${c.mid}" ${selected.includes(c.mid) ? 'checked' : ''}><span>${esc(c.name)}</span></label>`
     )
     .join('');
 }
@@ -141,9 +151,15 @@ export async function postEditor(ctx, kind) {
   };
 
   const body = `${MSG(ctx)}
-  <h1>${isNew ? (isPage ? '创建页面' : '撰写文章') : `编辑：${esc(post.title)}`}</h1>
+  <div class="page-head">
+    <h1>${isNew ? (isPage ? '创建页面' : '撰写文章') : `编辑：${esc(post.title)}`}</h1>
+    <div class="page-head__actions">
+      <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
+      <button class="btn primary" type="submit" form="post-form"><i class="fa fa-check" aria-hidden="true"></i>${isNew ? '发布' : '保存修改'}</button>
+    </div>
+  </div>
   <div class="card">
-  <form method="post" action="/admin/post">
+  <form id="post-form" method="post" action="/admin/post">
     ${cid ? `<input type="hidden" name="cid" value="${cid}">` : ''}
     <input type="hidden" name="type" value="${isPage ? 'page' : 'post'}">
     ${isPage
@@ -213,8 +229,13 @@ export async function postEditor(ctx, kind) {
       </div>
       <div class="hint">5iblog 主题扩展字段：thumb=封面图、abstract=列表摘要、keywords/description=SEO；mode=links 渲染友链卡片，mode=guestbook 渲染留言墙，mode=about 渲染关于介绍页，mode=archive 渲染文章归档。about/archive/guestbook 建议用于独立页面。</div>
     </div>
-    <button class="btn primary" type="submit">${isNew ? '发布' : '保存修改'}</button>
-    <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
+    <div class="form-actions form-actions--split">
+      <span class="form-actions__lead">支持 Markdown 语法，页面顶部按钮也可随时保存。</span>
+      <div class="form-actions__btns">
+        <a class="btn" href="/admin/${isPage ? 'pages' : 'posts'}">返回列表</a>
+        <button class="btn primary" type="submit"><i class="fa fa-check" aria-hidden="true"></i>${isNew ? '发布' : '保存修改'}</button>
+      </div>
+    </div>
   </form>
   </div>
   <link rel="stylesheet" href="/usr/themes/5iblog/assets/lib/easymde@2.18.0/easymde.min.css">

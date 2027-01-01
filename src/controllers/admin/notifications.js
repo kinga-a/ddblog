@@ -81,8 +81,8 @@ function channelForm(channel, { isNew = false } = {}) {
     ${barkFields}
     <div class="notify-form-footer">
       <div class="notify-form-actions">
-        <button class="btn primary" type="submit" name="intent" value="test-save">${submitLabel}</button>
         <button class="btn notify-modal-cancel" type="button" data-notify-close>取消</button>
+        <button class="btn primary" type="submit" name="intent" value="test-save">${submitLabel}</button>
       </div>
       <p class="hint notify-form-note">点击后先发送测试消息，验证通过才会${isNew ? '创建渠道' : '保存修改'}。</p>
     </div>
@@ -179,7 +179,7 @@ export async function notificationsPage(ctx) {
           <form method="post" action="/admin/notifications">
             <input type="hidden" name="op" value="test">
             <input type="hidden" name="id" value="${esc(channel.id)}">
-            <button class="btn sm" type="submit">发送测试</button>
+            <button class="btn sm" type="submit"><i class="fa fa-paper-plane-o" aria-hidden="true"></i>发送测试</button>
           </form>
           <button class="btn sm" type="button" data-notify-open="${esc(channel.id)}">
             <i class="fa fa-pencil" aria-hidden="true"></i>
@@ -228,7 +228,7 @@ export async function notificationsPage(ctx) {
         ${onOffSelect('enabled', config.enabled ? 'on' : 'off', '启用消息通知')}
       </div>
       ${groupsHtml}
-      <div class="form-actions form-actions--start">
+      <div class="form-actions">
         <button class="btn primary" type="submit">保存事件设置</button>
       </div>
     </form>

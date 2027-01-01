@@ -88,7 +88,7 @@ export async function backupPage(ctx) {
         '<button class="btn sm" type="submit">恢复</button></form>' +
         '<form method="post" action="/admin/backup" data-confirm="确定删除该备份？">' +
         '<input type="hidden" name="op" value="webdav-delete"><input type="hidden" name="file" value="' + esc(f.name) + '">' +
-        '<button class="btn sm danger" type="submit">删除</button></form>' +
+        '<button class="btn sm danger-ghost" type="submit">删除</button></form>' +
         '</div></li>'
       );
     })
@@ -105,9 +105,13 @@ export async function backupPage(ctx) {
       <div class="row">
         <div class="item"><label>加密密码（可选）</label><input type="password" name="password" autocomplete="new-password" placeholder="至少 6 位；留空导出未加密 JSON"></div>
       </div>
-      <div class="item"><label class="check-inline"><input type="checkbox" name="compress" value="1" checked> gzip 压缩（推荐，备份更小、导入更快）</label></div>
-      <div class="form-actions form-actions--start">
-        <button class="btn primary" type="submit">下载备份文件</button>
+      <div class="form-actions form-actions--split">
+        <div class="form-actions__lead">
+          <label class="check-inline"><input type="checkbox" name="compress" value="1" checked> gzip 压缩（推荐，备份更小、导入更快）</label>
+        </div>
+        <div class="form-actions__btns">
+          <button class="btn primary" type="submit"><i class="fa fa-download" aria-hidden="true"></i>下载备份文件</button>
+        </div>
       </div>
       <p class="hint">填写密码会导出 AES-256-GCM 加密备份，恢复时需要同一密码。包含文章正文、页面、分类、标签、评论、索引、站点配置与用户；不含附件二进制、会话、密码哈希、2FA 密钥与 WebDAV 密码。恢复后凭据沿用本机；换机恢复时，本地可运行 <code>node --experimental-sqlite scripts/reset-password.mjs --user admin</code>，Edge 部署请在环境中设置 <code>ADMIN_RESET_TOKEN</code> 后访问 <code>/admin/reset</code> 重置密码。</p>
     </form>
@@ -126,8 +130,14 @@ export async function backupPage(ctx) {
       </div>
       <p class="hint" data-backup-file>选择文件后会显示大小</p>
       <div class="item"><label>备份密码（加密备份必填）</label><input type="password" name="password" autocomplete="off" placeholder="未加密备份可留空"></div>
-      <div class="item"><label class="check-inline"><input type="checkbox" name="confirm" value="1" required> 我已知晓恢复会修改现有数据</label></div>
-      <button class="btn primary" type="submit">开始恢复</button>
+      <div class="form-actions form-actions--split">
+        <div class="form-actions__lead">
+          <label class="check-inline"><input type="checkbox" name="confirm" value="1" required> 我已知晓恢复会修改现有数据</label>
+        </div>
+        <div class="form-actions__btns">
+          <button class="btn primary" type="submit"><i class="fa fa-upload" aria-hidden="true"></i>开始恢复</button>
+        </div>
+      </div>
       <p class="hint">推荐导出时勾选 gzip；压缩后仍超过 950KB 请使用 WebDAV 恢复。恢复失败会尽量回滚，不会先清空现有数据。</p>
     </form>
     <script>
@@ -249,12 +259,18 @@ export async function backupPage(ctx) {
 
   <div class="card">
     <h3 class="card__title">维护</h3>
-    <p class="card__intro">重建文章索引，清理删除/恢复中断后留下的幽灵条目；只重建 idx:posts，不会删除正文。</p>
-    <form method="post" action="/admin/backup" data-confirm="将扫描所有正文并重建文章索引，确定继续？">
-      <input type="hidden" name="op" value="rebuild-index">
-      <button class="btn" type="submit">重建文章索引</button>
-    </form>
-    <p class="hint">文章较多时可能需要几秒，请勿重复提交。评论索引和分类计数不在本次重建范围内。</p>
+    <div class="inline-card-row">
+      <div class="inline-card-row__body">
+        <p class="card__intro">重建文章索引，清理删除/恢复中断后留下的幽灵条目；只重建 idx:posts，不会删除正文。</p>
+        <p class="hint">文章较多时可能需要几秒，请勿重复提交。评论索引和分类计数不在本次重建范围内。</p>
+      </div>
+      <div class="inline-card-row__action">
+        <form method="post" action="/admin/backup" data-confirm="将扫描所有正文并重建文章索引，确定继续？">
+          <input type="hidden" name="op" value="rebuild-index">
+          <button class="btn" type="submit"><i class="fa fa-refresh" aria-hidden="true"></i>重建文章索引</button>
+        </form>
+      </div>
+    </div>
   </div>
 
   <div class="card">
@@ -296,12 +312,14 @@ export async function backupPage(ctx) {
           <div class="item" data-sched-field="intervalHours"${schedHide('intervalHours')}><label>间隔小时</label><input type="number" name="intervalHours" min="1" max="720" value="${schedule.intervalHours}"></div>
         </div>
       </div>
-      <div class="form-actions form-actions--start">
-        <button class="btn primary" type="submit" name="op" value="webdav-save">保存配置</button>
-        <button class="btn" type="submit" name="op" value="webdav-test">测试连接</button>
-        <button class="btn" type="submit" name="op" value="webdav-put" ${cfg ? '' : 'disabled'}>立即备份到 WebDAV</button>
+      <div class="form-actions form-actions--split">
+        <span class="form-actions__lead">${cfg ? '' : '先保存配置，才能一键备份或从 WebDAV 恢复。'}</span>
+        <div class="form-actions__btns">
+          <button class="btn" type="submit" name="op" value="webdav-test">测试连接</button>
+          <button class="btn" type="submit" name="op" value="webdav-put" ${cfg ? '' : 'disabled'}>立即备份到 WebDAV</button>
+          <button class="btn primary" type="submit" name="op" value="webdav-save"><i class="fa fa-check" aria-hidden="true"></i>保存配置</button>
+        </div>
       </div>
-      ${cfg ? '' : '<p class="hint">先保存配置，才能一键备份或从 WebDAV 恢复。</p>'}
       ${credentialSecret(ctx.env) ? '' : '<p class="hint">建议在环境变量中配置 <code>BACKUP_CREDENTIAL_SECRET</code>（32+ 位随机串），保存的 WebDAV 密码与备份密码将加密存储；未配置时按明文保存。</p>'}
       <p class="hint">自动清理只删除本程序生成的备份文件（5iblog-/ddblog- 时间戳命名），目录里其它 JSON 不受影响。备份加密密码请自行牢记：忘记后历史加密备份无法解密。</p>
     </form>
