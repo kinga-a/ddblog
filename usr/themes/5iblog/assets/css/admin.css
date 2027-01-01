@@ -1756,8 +1756,15 @@ body.ui-modal-open { overflow: hidden; }
   min-width: 0;
   max-width: 100%;
 }
-.backup-sched-grid input[type="time"] { cursor: pointer; }
-.backup-sched-grid input[type="time"]::-webkit-datetime-edit { min-width: 0; }
+.backup-sched-grid input[type="time"] {
+  display: block;
+  cursor: pointer;
+}
+.backup-sched-grid input[type="time"]::-webkit-datetime-edit,
+.backup-sched-grid input[type="time"]::-webkit-date-and-time-value {
+  min-width: 0;
+  max-width: 100%;
+}
 .backup-sched-grid input[type="time"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
   opacity: .55;
