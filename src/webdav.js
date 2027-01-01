@@ -36,7 +36,7 @@ export function normalizeConfig(input = {}) {
   // 允许自建 NAS 的私网地址，但拦截本机回环与云元数据地址（SSRF）
   assertSafeRemoteUrl(url, { allowHttp: true, allowPrivate: true, label: 'WebDAV 地址' });
   const dir = normalizeDir(input.dir);
-  const keep = Math.min(50, Math.max(1, parseInt(input.keep, 10) || 10));
+  const keep = Math.min(50, Math.max(1, parseInt(input.keep, 10) || 30));
   return {
     url,
     username: String(input.username || '').trim(),

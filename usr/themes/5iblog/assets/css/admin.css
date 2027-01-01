@@ -1697,6 +1697,56 @@ body.ui-modal-open { overflow: hidden; }
 }
 
 /* ---------- 备份恢复 ---------- */
+.badge.red { background: var(--danger-soft); color: var(--danger); }
+.backup-auto-status { margin: 12px 0 4px; }
+.card__subtitle {
+  margin: 18px 0 2px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+.cron-help { margin-top: 14px; border: 1px solid var(--line-soft); border-radius: var(--r-md); background: var(--surface-2); }
+.cron-help > summary {
+  cursor: pointer;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--ink-2);
+  user-select: none;
+}
+.cron-help__body { padding: 0 14px 12px; }
+.cron-help__body p { margin: 8px 0; font-size: 12.5px; color: var(--ink-3); }
+.cron-help__body pre {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-sm, 8px);
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.backup-auto-panel {
+  padding: 14px 14px 16px;
+  margin: 4px 0 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-md);
+}
+.backup-auto-panel .item { margin-bottom: 0; min-width: 0; }
+.backup-auto-panel .item > label { display: block; }
+/* 两个开关固定一排两列（手机 PC 一致） */
+.backup-switch-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+/* 频率/时间/联动字段一排三个，窄屏收单列 */
+.backup-sched-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+@media (max-width: 760px) {
+  .backup-sched-grid { grid-template-columns: 1fr; }
+}
+.time-picker { display: flex; align-items: center; gap: 6px; }
+.time-picker select { flex: 1; min-width: 0; }
+.time-picker__sep { color: var(--ink-3); font-weight: 650; }
 .backup-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));

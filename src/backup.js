@@ -35,8 +35,8 @@ export const BACKUP_PREFIXES = [
 /** 单个导入批次大小；EdgeOne KV 对并发写入较敏感，改为小批量顺序写 */
 const BATCH = 5;
 
-/** 明确排除的键（第三方凭据、WebDAV 密码） */
-const EXCLUDED_KEYS = new Set(['opt:backup:webdav']);
+/** 明确排除的键（第三方凭据、WebDAV 密码、自动备份运行状态/锁） */
+const EXCLUDED_KEYS = new Set(['opt:backup:webdav', 'opt:backup:webdav-state']);
 
 export function isBackupKey(key) {
   if (typeof key !== 'string' || EXCLUDED_KEYS.has(key)) return false;

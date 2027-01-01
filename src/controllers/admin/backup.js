@@ -1,11 +1,22 @@
 import { CONFIG } from '../../config.js';
 import { escapeHtml as esc } from '../../render/markdown.js';
 import { adminLayout } from './layout.js';
-import { json, redirect, flashNotice, html, MSG } from './shared.js';
+import { json, redirect, flashNotice, html, MSG, onOffSelect } from './shared.js';
 import { exportBackup, importBackup, isBackupKey, backupFileName } from '../../backup.js';
 import { gzipBytes, gunzipBytes, isGzip } from '../../backup-gzip.js';
 import { encryptBackup, decryptBackup, isEncryptedBackup } from '../../backup-crypto.js';
-import { normalizeConfig, listBackups, putBackup, getBackup, deleteBackup, testConnection } from '../../webdav.js';
+import { normalizeConfig, listBackups, getBackup, deleteBackup, testConnection } from '../../webdav.js';
+import { loadBackupSettings, runWebdavBackup, STATE_OPTION } from '../../backup-runner.js';
+import { normalizeSchedule, nextRunAt, formatInTz } from '../../backup-schedule.js';
+import { credentialSecret, encryptSecret } from '../../backup-secrets.js';
+
+/** 文件大小友好显示（与后台其它页一致） */
+function formatBytes(n) {
+  const num = Number(n) || 0;
+  if (num < 1024) return `${num} B`;
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+  return `${(num / 1024 / 1024).toFixed(2)} MB`;
+}
 
 export async function backupPage(ctx) {
   const { db, url } = ctx;
@@ -26,7 +37,27 @@ export async function backupPage(ctx) {
     });
   }
 
-  const cfg = await loadWebdavConfig(db);
+  const settings = await loadBackupSettings(db, ctx.env);
+  const cfg = settings ? settings.conn : null;
+  const tzOffset = Number(await db.getOption('timezone', '8')) || 8;
+  const schedule = settings ? settings.schedule : normalizeSchedule({}, tzOffset);
+  // 服务端先按当前频率隐藏不相关字段，避免加载闪烁（前端 JS 再联动）
+  const schedHide = (k) => {
+    const f = schedule.frequency;
+    const hidden = k === 'time' ? f === 'interval' : k === 'weekday' ? f !== 'weekly' : k === 'monthDay' ? f !== 'monthly' : f !== 'interval';
+    return hidden ? ' style="display:none"' : '';
+  };
+  // 时间用小时/分钟两个下拉拼接，避免原生 time 控件的时钟按钮破坏风格
+  const [th, tm] = String(schedule.time).split(':');
+  const hourOpts = Array.from({ length: 24 }, (_, i) => {
+    const v = String(i).padStart(2, '0');
+    return `<option value="${v}" ${v === th ? 'selected' : ''}>${v}</option>`;
+  }).join('');
+  const minOpts = Array.from({ length: 60 }, (_, i) => {
+    const v = String(i).padStart(2, '0');
+    return `<option value="${v}" ${v === tm ? 'selected' : ''}>${v}</option>`;
+  }).join('');
+  const autoState = (await db.getOption(STATE_OPTION)) || {};
   const allKeys = await db.kv.listKeys();
   const keyCount = allKeys.filter(isBackupKey).length;
   const postTotal = (await db.listContentsIndex({ type: 'post', pageSize: 1, allStatus: true })).total;
@@ -236,19 +267,47 @@ export async function backupPage(ctx) {
 
   <div class="card">
     <h3 class="card__title">WebDAV 备份</h3>
-    <p class="card__intro">支持 Nextcloud、坚果云、群晖、Alist 等 WebDAV 服务，备份以 JSON 文件存放在指定目录，可选用备份密码加密。</p>
+    <p class="card__intro">支持 Nextcloud、坚果云、群晖、Alist 等 WebDAV 服务，备份以 JSON 文件存放在指定目录，可选用备份密码加密。开启自动备份后由外部定时器唤醒执行，无需打开浏览器。</p>
+    ${settings && settings.secretError ? `<div class="msg err">${esc(settings.secretError)}</div>` : ''}
+    ${autoBackupStatus(autoState, schedule, tzOffset)}
     <form method="post" action="/admin/backup">
       <div class="row">
         <div class="item"><label>WebDAV 地址</label><input type="url" name="url" value="${esc(cfg ? cfg.url : '')}" placeholder="https://dav.example.com/remote.php/dav/files/user" required></div>
         <div class="item"><label>用户名</label><input type="text" name="username" value="${esc(cfg ? cfg.username : '')}" autocomplete="username"></div>
-        <div class="item"><label>密码 / 应用密码</label><input type="password" name="password" value="" placeholder="${cfg && cfg.password ? '已保存，留空保持不变' : '输入密码'}" autocomplete="current-password"></div>
+        <div class="item"><label>密码 / 应用密码</label><input type="password" name="password" value="" placeholder="${settings && settings.hasPassword ? '已保存，留空保持不变' : '输入密码'}" autocomplete="current-password"></div>
       </div>
       <div class="row">
         <div class="item"><label>远程目录</label><input type="text" name="dir" value="${esc(cfg ? cfg.dir : 'backups/5iblog')}" placeholder="backups/5iblog"></div>
-        <div class="item"><label>保留份数</label><input type="number" name="keep" min="1" max="50" value="${cfg ? cfg.keep : 10}"></div>
+        <div class="item"><label>保留份数</label><input type="number" name="keep" min="1" max="50" value="${cfg ? cfg.keep : 30}"></div>
+        <div class="item"><label>备份加密密码（可选）</label><input type="password" name="backupPassword" value="" autocomplete="new-password" placeholder="${settings && settings.hasBackupPassword ? '已保存，留空保持不变' : '留空则保存明文备份'}"></div>
       </div>
-      <div class="row">
-        <div class="item"><label>备份加密密码（可选）</label><input type="password" name="backupPassword" value="" autocomplete="new-password" placeholder="${cfg && cfg.backupPassword ? '已保存，留空保持不变' : '留空则保存明文备份'}"></div>
+      <h4 class="card__subtitle">自动备份</h4>
+      <div class="backup-auto-panel">
+        <div class="backup-switch-row">
+          <div class="item"><label>启用自动备份</label>${onOffSelect('autoEnabled', schedule.enabled ? 'on' : 'off', '启用自动备份')}</div>
+          <div class="item"><label>自动清理旧备份</label>${onOffSelect('cleanupEnabled', settings && !settings.cleanupEnabled ? 'off' : 'on', '自动清理旧备份')}</div>
+        </div>
+        <div class="backup-sched-grid">
+          <div class="item"><label>频率</label><select name="frequency" data-sched-frequency>
+            <option value="daily" ${schedule.frequency === 'daily' ? 'selected' : ''}>每天</option>
+            <option value="weekly" ${schedule.frequency === 'weekly' ? 'selected' : ''}>每周</option>
+            <option value="monthly" ${schedule.frequency === 'monthly' ? 'selected' : ''}>每月</option>
+            <option value="interval" ${schedule.frequency === 'interval' ? 'selected' : ''}>间隔小时</option>
+          </select></div>
+          <div class="item" data-sched-field="time"${schedHide('time')}><label>时间（站点时区 UTC${tzOffset >= 0 ? '+' : ''}${tzOffset}）</label>
+            <div class="time-picker">
+              <select name="timeHour" aria-label="小时">${hourOpts}</select>
+              <span class="time-picker__sep" aria-hidden="true">:</span>
+              <select name="timeMinute" aria-label="分钟">${minOpts}</select>
+              <input type="hidden" name="time" value="${esc(schedule.time)}">
+            </div>
+          </div>
+          <div class="item" data-sched-field="weekday"${schedHide('weekday')}><label>周几</label><select name="weekday">
+            ${[1, 2, 3, 4, 5, 6, 7].map((d) => `<option value="${d}" ${schedule.weekday === d ? 'selected' : ''}>周${'一二三四五六日'[d - 1]}</option>`).join('')}
+          </select></div>
+          <div class="item" data-sched-field="monthDay"${schedHide('monthDay')}><label>每月日期（1–28）</label><input type="number" name="monthDay" min="1" max="28" value="${schedule.monthDay}"></div>
+          <div class="item" data-sched-field="intervalHours"${schedHide('intervalHours')}><label>间隔小时</label><input type="number" name="intervalHours" min="1" max="720" value="${schedule.intervalHours}"></div>
+        </div>
       </div>
       <div class="form-actions form-actions--start">
         <button class="btn primary" type="submit" name="op" value="webdav-save">保存配置</button>
@@ -256,7 +315,50 @@ export async function backupPage(ctx) {
         <button class="btn" type="submit" name="op" value="webdav-put" ${cfg ? '' : 'disabled'}>立即备份到 WebDAV</button>
       </div>
       ${cfg ? '' : '<p class="hint">先保存配置，才能一键备份或从 WebDAV 恢复。</p>'}
+      ${credentialSecret(ctx.env) ? '' : '<p class="hint">建议在环境变量中配置 <code>BACKUP_CREDENTIAL_SECRET</code>（32+ 位随机串），保存的 WebDAV 密码与备份密码将加密存储；未配置时按明文保存。</p>'}
+      <p class="hint">自动清理只删除本程序生成的备份文件（5iblog-/ddblog- 时间戳命名），目录里其它 JSON 不受影响。备份加密密码请自行牢记：忘记后历史加密备份无法解密。</p>
     </form>
+    <details class="cron-help">
+      <summary>外部定时器（Cron）配置说明</summary>
+      <div class="cron-help__body">
+        <p>自动备份需要外部定时器定期唤醒检查接口，是否真正执行由上面的周期设置决定：</p>
+        <pre>URL: ${esc(ctx.siteUrl)}/internal/backup
+Method: POST
+Header: x-cron-token: &lt;INTERNAL_CRON_TOKEN&gt;
+Body: {}
+频率: 每 5–15 分钟
+超时: 25 秒（或平台允许的最大值）
+失败重试: 0 次（由服务端 15 分钟退避接管）</pre>
+        <p class="hint">先在环境变量中设置 <code>INTERNAL_CRON_TOKEN</code>（建议 <code>openssl rand -hex 32</code>），未设置时接口返回 404。立即强制执行可发送 <code>{"force":true}</code>。返回 <code>skipped</code>（disabled / before_time / already_run / retry_backoff / interval_wait / locked）表示检查成功、本次无需执行，不是错误。</p>
+      </div>
+    </details>
+    <script>
+      (function () {
+        var sel = document.querySelector('[data-sched-frequency]');
+        if (sel) {
+          var sync = function () {
+            var f = sel.value;
+            var map = { time: f !== 'interval', weekday: f === 'weekly', monthDay: f === 'monthly', intervalHours: f === 'interval' };
+            var fields = document.querySelectorAll('[data-sched-field]');
+            for (var i = 0; i < fields.length; i++) {
+              var key = fields[i].getAttribute('data-sched-field');
+              fields[i].style.display = map[key] ? '' : 'none';
+            }
+          };
+          sel.addEventListener('change', sync);
+          sync();
+        }
+        var hp = document.querySelector('select[name="timeHour"]');
+        var mp = document.querySelector('select[name="timeMinute"]');
+        var tp = document.querySelector('input[name="time"]');
+        if (hp && mp && tp) {
+          var syncTime = function () { tp.value = hp.value + ':' + mp.value; };
+          hp.addEventListener('change', syncTime);
+          mp.addEventListener('change', syncTime);
+          syncTime();
+        }
+      })();
+    </script>
     ${listErr ? `<div class="msg err" data-webdav-list-error>读取 WebDAV 目录失败：${esc(listErr)}</div>` : ''}
     ${cfg ? (fileRows ? `<ul class="backup-files">${fileRows}</ul>` : '<p class="hint">目录里还没有备份文件。</p>') : ''}
   </div>`;
@@ -370,38 +472,55 @@ export async function backupAction(ctx) {
     }
 
     if (op === 'webdav-save') {
-      await db.setOption('backup:webdav', configFromForm(form, prev));
+      const tzOffset = Number(await db.getOption('timezone', '8')) || 8;
+      const cfg = await configFromForm(form, prev, ctx.env, tzOffset);
+      await db.setOption('backup:webdav', cfg);
+      // 保存后按新周期校准 nextRunAt，避免后台显示旧计划
+      const st = await db.getOption(STATE_OPTION);
+      const state = st && typeof st === 'object' ? st : {};
+      await db.setOption(STATE_OPTION, {
+        ...state,
+        nextRunAt: nextRunAt(cfg.schedule, Date.now(), state.lastSuccessAt || 0),
+      });
       return done('WebDAV 配置已保存');
     }
 
     if (op === 'webdav-test') {
-      const result = await testConnection(configFromForm(form, prev));
+      const tzOffset = Number(await db.getOption('timezone', '8')) || 8;
+      const cfg = await configFromForm(form, prev, ctx.env, tzOffset);
+      // 表单密码留空时用已保存（解密后）的密码测试；仅内存使用，不落库
+      const passwordInput = String(form.get('password') || '');
+      if (passwordInput) {
+        cfg.password = passwordInput;
+      } else {
+        const saved = await loadBackupSettings(db, ctx.env);
+        if (saved && saved.secretError) return fail(saved.secretError);
+        cfg.password = saved ? saved.conn.password : '';
+      }
+      const result = await testConnection(cfg);
       return done(result && result.created ? '连接成功，已自动创建备份目录' : '连接成功，目录可访问');
     }
 
     if (op === 'webdav-put') {
-      const cfg = configFromForm(form, prev);
+      const tzOffset = Number(await db.getOption('timezone', '8')) || 8;
+      const cfg = await configFromForm(form, prev, ctx.env, tzOffset);
       await db.setOption('backup:webdav', cfg);
-      const backup = await exportBackup(db, {
-        title: ctx.options.title,
-        description: ctx.options.description,
-        primaryUrl: ctx.siteUrl,
+      // 与外部 Cron 共用执行服务：同一把锁、同一状态、同一清理规则
+      const result = await runWebdavBackup({
+        db,
+        env: ctx.env,
+        meta: { title: ctx.options.title, description: ctx.options.description, primaryUrl: ctx.siteUrl },
+        reason: 'manual',
+        force: true,
       });
-      const name = backupFileName();
-      const payload = cfg.backupPassword ? await encryptBackup(backup, cfg.backupPassword) : backup;
-      await putBackup(cfg, name, JSON.stringify(payload));
-      // 只保留最近 keep 份，清理失败不影响本次备份
-      try {
-        const files = await listBackups(cfg);
-        for (const f of files.slice(cfg.keep)) await deleteBackup(cfg, f.name);
-      } catch {
-        // ignore
-      }
-      return done(`已备份到 WebDAV：${name}`);
+      if (result.ok && result.skipped === 'locked') return fail('已有一次备份正在执行，请稍后再试');
+      if (!result.ok) return fail(result.error || '备份失败');
+      if (result.stateWarning) return done(result.stateWarning);
+      return done(`已备份到 WebDAV：${result.fileName}${result.cleanupError ? '（清理旧文件失败）' : ''}`);
     }
 
     if (op === 'webdav-restore') {
-      const cfg = await loadWebdavConfig(db);
+      const cfg = await loadWebdavConfig(db, ctx.env);
       if (!cfg) return fail('请先保存 WebDAV 配置');
       const name = String(form.get('file') || '');
       if (!name) return fail('缺少备份文件名');
@@ -416,7 +535,7 @@ export async function backupAction(ctx) {
     }
 
     if (op === 'webdav-delete') {
-      const cfg = await loadWebdavConfig(db);
+      const cfg = await loadWebdavConfig(db, ctx.env);
       if (!cfg) return fail('请先保存 WebDAV 配置');
       const name = String(form.get('file') || '');
       if (!name) return fail('缺少备份文件名');
@@ -432,25 +551,92 @@ export async function backupAction(ctx) {
 }
 
 
-async function loadWebdavConfig(db) {
-  const raw = await db.getOption('backup:webdav');
-  if (!raw) return null;
-  try {
-    return normalizeConfig(raw);
-  } catch {
-    return null;
-  }
+async function loadWebdavConfig(db, env) {
+  const settings = await loadBackupSettings(db, env);
+  return settings ? settings.conn : null;
 }
 
-function configFromForm(form, prev) {
-  const password = String(form.get('password') || '');
-  const backupPassword = String(form.get('backupPassword') || '');
-  return normalizeConfig({
-    url: form.get('url'),
-    username: form.get('username'),
-    password: password || (prev && prev.password) || '',
-    backupPassword: backupPassword || (prev && prev.backupPassword) || '',
-    dir: form.get('dir'),
+/** 自动备份状态行：上次结果 / 下次计划 / 锁 / 清理 */
+function autoBackupStatus(state, schedule, tzOffset) {
+  if (!state || (!state.lastStatus && !state.nextRunAt && !state.lock)) {
+    return '<p class="hint" data-auto-backup-status>自动备份还没有运行记录；保存配置并开启后，由外部 Cron 唤醒执行。</p>';
+  }
+  const rows = [];
+  const lockExp = state.lock ? Number(state.lock.expiresAt) || Date.parse(state.lock.expiresAt) || 0 : 0;
+  if (state.lock && lockExp > Date.now()) {
+    rows.push(`<div><dt>当前状态</dt><dd><span class="badge yellow">正在执行</span>（锁到期 ${esc(formatInTz(lockExp, tzOffset))}）</dd></div>`);
+  } else if (state.lastStatus === 'ok') {
+    rows.push(`<div><dt>上次备份</dt><dd><span class="badge green">成功</span> ${esc(formatInTz(state.lastSuccessAt, tzOffset))}${state.lastFileName ? ` · ${esc(state.lastFileName)}` : ''}</dd></div>`);
+  } else if (state.lastStatus === 'error') {
+    rows.push(`<div><dt>上次备份</dt><dd><span class="badge red">失败</span> ${esc(formatInTz(state.lastAttemptAt, tzOffset))} · ${esc(state.lastError || '未知错误')}</dd></div>`);
+    if (state.nextRetryAt > Date.now()) {
+      rows.push(`<div><dt>下次重试</dt><dd>${esc(formatInTz(state.nextRetryAt, tzOffset))}</dd></div>`);
+    }
+  }
+  if (schedule.enabled && state.nextRunAt) {
+    rows.push(`<div><dt>下次计划</dt><dd>${esc(formatInTz(state.nextRunAt, tzOffset))}</dd></div>`);
+  }
+  if (state.lastCleanup && state.lastCleanup.error) {
+    rows.push(`<div><dt>清理提示</dt><dd>备份已上传，但清理旧文件失败：${esc(state.lastCleanup.error)}</dd></div>`);
+  }
+  return `<dl class="dash-overview backup-auto-status" data-auto-backup-status>${rows.join('')}</dl>`;
+}
+
+/**
+ * 表单 → 存储配置。密码留空沿用旧值；配置了 BACKUP_CREDENTIAL_SECRET 时
+ * 新密码写成 enc:v1 密文，同时保留旧密文字段语义。
+ */
+async function configFromForm(form, prevRaw, env, tzOffset) {
+  const prev = prevRaw && typeof prevRaw === 'object' ? prevRaw : {};
+  const secret = credentialSecret(env);
+  const passwordInput = String(form.get('password') || '');
+  const backupPasswordInput = String(form.get('backupPassword') || '');
+
+  const out = {
+    url: String(form.get('url') || '').trim(),
+    username: String(form.get('username') || '').trim(),
+    dir: String(form.get('dir') || ''),
     keep: form.get('keep'),
-  });
+    cleanupEnabled: form.getAll('cleanupEnabled').pop() !== 'off',
+    schedule: normalizeSchedule(
+      {
+        enabled: form.getAll('autoEnabled').pop() === 'on',
+        frequency: form.get('frequency'),
+        time: form.get('time'),
+        weekday: form.get('weekday'),
+        monthDay: form.get('monthDay'),
+        intervalHours: form.get('intervalHours'),
+        tzOffset: prev.schedule && prev.schedule.tzOffset,
+      },
+      tzOffset
+    ),
+  };
+
+  if (passwordInput) {
+    if (secret) out.passwordEnc = await encryptSecret(passwordInput, secret);
+    else out.password = passwordInput;
+  } else if (prev.passwordEnc) {
+    out.passwordEnc = prev.passwordEnc;
+  } else if (prev.password) {
+    // 已配置根密钥时顺手把旧明文升级为密文
+    if (secret) out.passwordEnc = await encryptSecret(prev.password, secret);
+    else out.password = prev.password;
+  }
+
+  if (backupPasswordInput) {
+    if (secret) out.backupPasswordEnc = await encryptSecret(backupPasswordInput, secret);
+    else out.backupPassword = backupPasswordInput;
+  } else if (prev.backupPasswordEnc) {
+    out.backupPasswordEnc = prev.backupPasswordEnc;
+  } else if (prev.backupPassword) {
+    if (secret) out.backupPasswordEnc = await encryptSecret(prev.backupPassword, secret);
+    else out.backupPassword = prev.backupPassword;
+  }
+
+  // 校验连接字段（密码用占位值即可，normalizeConfig 只校验 URL/目录/份数）
+  const conn = normalizeConfig({ ...out, password: 'x', backupPassword: '' });
+  out.url = conn.url;
+  out.dir = conn.dir;
+  out.keep = conn.keep;
+  return out;
 }
