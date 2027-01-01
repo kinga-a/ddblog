@@ -104,6 +104,7 @@ docker compose up -d --build
 | `PG_COMMENTS_READ` | `1` | PG 模式下文章评论/后台评论管理/最新回复是否走 `comments` 投影（需执行 `0005_comments.sql`）；设为 `0` 回退 `idx:cmts` |
 | `PG_METAS_READ` | `1` | PG 模式下分类/标签列表与查询是否走 `metas` 投影（需执行 `0006_metas_users.sql`）；设为 `0` 回退 `idx:metas` |
 | `PG_USERS_READ` | `1` | PG 模式下后台用户列表是否走 `users` 投影（同上迁移）；设为 `0` 回退 KV。登录链路始终走 KV 点查，不受此开关影响 |
+| `PG_LOOKUP_CACHE_TTL_MS` | `5000` | PG 模式下用户、分类标签投影的实例内短缓存毫秒数，合并同请求重复查询并承接短时间连续访问；写入时当前实例主动失效，其他边缘节点靠 TTL 过期。设为 `0` 关闭。文章、评论、点赞/浏览统计不使用该缓存 |
 | `STORAGE_TIMING` | `0` | 设为 `1` 时在请求 JSON 日志中输出存储调用次数与累计耗时；`LOG_LEVEL=debug` 时也会自动开启 |
 | `MAX_BODY_BYTES` | `26214400`（25 MB） | 单请求体上限 |
 | `MAX_UPLOAD_BYTES` | 本地 20 MB / 平台 950 KB | 单附件上限 |

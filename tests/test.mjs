@@ -2205,6 +2205,41 @@ await test('PG users 投影：列表走投影、空/异常回退，登录链路�
   assert.equal((await db.listUsers()).length, 2);
 });
 
+await test('PG 低频投影短缓存：请求内与跨实例复用，写入主动失效', async () => {
+  const scope = 'pg:lookup-cache-test';
+  const mock = new MockKV();
+  const kv = new KV(mock);
+  const db = new Database(kv, {}, 'postgres', { lookupCacheTtlMs: 5000, lookupScope: scope });
+  await db.createMeta({ name: '默认分类', slug: 'cat', type: 'category' });
+  await db.createUser({ name: 'king', mail: 'k@x.com', password: 'pw123456', screenName: 'King' });
+
+  const calls = {};
+  Object.assign(kv.binding, installFakeMetaUserProjection(mock, calls));
+
+  await db.listUsers();
+  await db.listUsers();
+  assert.equal(calls.listUsers.length, 1, '同请求用户列表去重');
+
+  await db.listMetas('category');
+  await db.listMetas('category');
+  assert.equal(calls.listMetas.filter((t) => t === 'category').length, 1, '同请求分类列表去重');
+
+  // 模拟下一请求：新 KV/Database 实例，但指向同一个 PG host 作用域
+  const kv2 = new KV(mock);
+  const db2 = new Database(kv2, {}, 'postgres', { lookupCacheTtlMs: 5000, lookupScope: scope });
+  Object.assign(kv2.binding, installFakeMetaUserProjection(mock, calls));
+  await db2.listUsers();
+  assert.equal(calls.listUsers.length, 1, '跨请求短缓存命中');
+
+  // 任意写入经 #bumpSnap 清空当前共享作用域，下一读重新查投影
+  await db2.createMeta({ name: '新标签', slug: 'new-tag', type: 'tag' });
+  await db.listMetas('category');
+  assert.ok(calls.listMetas.filter((t) => t === 'category').length >= 2, '写入后缓存失效');
+
+  const disabled = new Database(new KV(new MockKV()), {}, 'postgres', { lookupCacheTtlMs: 0 });
+  assert.equal(disabled.lookupCache.ttlMs, 0, 'TTL=0 可关闭缓存');
+});
+
 await test('0006 迁移契约：metas/users 投影表 + 触发器，回填幂等', async () => {
   const sql = await readFile(new URL('../db/migrations/0006_metas_users.sql', import.meta.url), 'utf8');
   assert.ok(/CREATE TABLE IF NOT EXISTS public\.metas/.test(sql));

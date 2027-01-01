@@ -19,6 +19,7 @@
  */
 import { createStorage } from './storage/factory.js';
 import { createIndexStore } from './db/index-store.js';
+import { LookupCache, lookupScope } from './db/lookup-cache.js';
 
 /**
  * 进程内查询缓存：
@@ -78,6 +79,11 @@ export class Database {
     this.usersRelationEnabled = options.usersRelationEnabled !== false;
     this.metrics = kv.metrics || null;
     this.index = createIndexStore(kv);
+    // 用户/分类标签等低频投影的短 TTL 缓存；默认关闭，由 createDatabase 按环境开启。
+    this.lookupCache = new LookupCache({
+      ttlMs: options.lookupCacheTtlMs ?? 0,
+      scope: options.lookupScope || lookupScope(kv),
+    });
   }
 
   /**
@@ -87,6 +93,8 @@ export class Database {
    * 本身失败更不能影响正经业务，故吞掉异常。
    */
   async #bumpSnap() {
+    // 本实例的用户/分类短缓存随任意内容写入主动失效；其他边缘节点靠 TTL 兜底。
+    this.lookupCache.clear();
     try {
       const ver = (await this.kv.getJSON('snap:ver')) || 1;
       await this.kv.putJSON('snap:ver', ver + 1);
@@ -155,6 +163,7 @@ export class Database {
     return await this.getUser(uid);
   }
   async createUser({ name, mail, password, screenName, url = '', group = 'administrator' }) {
+    this.lookupCache.clear();
     const { hashPassword } = await import('./auth/password.js');
     const uid = await this.nextId('uid');
     const user = {
@@ -193,12 +202,15 @@ export class Database {
       typeof this.kv?.binding?.listUsersProjection === 'function'
     ) {
       try {
-        const rows = await this.kv.binding.listUsersProjection();
+        const rows = await this.lookupCache.wrap('users', () =>
+          this.kv.binding.listUsersProjection());
         if (rows.length) {
-          for (const u of rows) {
+          // 每次返回浅拷贝，避免某个请求的视图层修改污染跨请求缓存对象。
+          const copies = rows.map((u) => ({ ...u }));
+          for (const u of copies) {
             if (u && u.uid != null) this.kv.primeJSON?.(`user:${u.uid}`, u);
           }
-          return [...rows].sort((a, b) => a.uid - b.uid);
+          return copies.sort((a, b) => a.uid - b.uid);
         }
       } catch (error) {
         console.error(
@@ -993,11 +1005,21 @@ export class Database {
   async listMetas(type) {
     const binding = this.kv?.binding;
     if (typeof binding?.listMetasProjection === 'function') {
-      const projected = await this.#metasFromProjection((b) => b.listMetasProjection(type || null));
+      const cacheKey = `metas:${type || 'all'}`;
+      const projected = await this.lookupCache.wrap(cacheKey, () =>
+        this.#metasFromProjection((b) => b.listMetasProjection(type || null)));
       if (projected) {
         return projected
           .filter((m) => m && m.mid != null)
-          .map((m) => ({ ...m, slug: m.slug || String(m.mid), name: m.name || String(m.mid) }))
+          .map((m) => {
+            const row = { ...m };
+            this.kv.primeJSON?.(`meta:${row.mid}`, row);
+            return {
+              ...row,
+              slug: row.slug || String(row.mid),
+              name: row.name || String(row.mid),
+            };
+          })
           .sort((a, b) => (a.order || 0) - (b.order || 0));
       }
     }
@@ -1369,5 +1391,9 @@ export async function createDatabase(inputEnv = {}) {
     commentsRelationEnabled: env.PG_COMMENTS_READ !== '0',
     metasRelationEnabled: env.PG_METAS_READ !== '0',
     usersRelationEnabled: env.PG_USERS_READ !== '0',
+    // 用户/分类标签投影的实例内短缓存；0 关闭，默认 5000ms。
+    lookupCacheTtlMs: env.PG_LOOKUP_CACHE_TTL_MS === '0'
+      ? 0
+      : Number(env.PG_LOOKUP_CACHE_TTL_MS) || 5000,
   });
 }
