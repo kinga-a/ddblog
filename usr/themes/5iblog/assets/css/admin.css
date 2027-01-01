@@ -1757,13 +1757,24 @@ body.ui-modal-open { overflow: hidden; }
   max-width: 100%;
 }
 .backup-sched-grid input[type="time"] {
+  /* iOS 原生 time 控件会保留内置最小宽度并按 content-box 计算；
+     仅设置 width/min-width 仍可能溢出，需要关闭原生外观后统一盒模型。 */
+  -webkit-appearance: none;
+  appearance: none;
   display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
   cursor: pointer;
 }
 .backup-sched-grid input[type="time"]::-webkit-datetime-edit,
 .backup-sched-grid input[type="time"]::-webkit-date-and-time-value {
   min-width: 0;
   max-width: 100%;
+  margin: 0;
+  text-align: left;
 }
 .backup-sched-grid input[type="time"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
