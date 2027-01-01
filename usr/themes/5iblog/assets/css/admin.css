@@ -2591,7 +2591,9 @@ body.auth {
   textarea {
     font-size: 16px; /* 防 iOS 聚焦缩放 */
   }
-  input,
+  /* 勾选/单选框由外层胶囊或整行 label 承载点击，不套用文本输入的触控高度，
+     否则会被 min-height 拉成几十像素高的异形框并撑高胶囊 */
+  input:not([type="checkbox"]):not([type="radio"]),
   select {
     min-height: var(--control-h-xl);
   }
