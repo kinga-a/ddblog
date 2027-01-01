@@ -110,15 +110,33 @@
 
   // 默认 UApiPro 接口：只有浏览器直连，接口才能看到访客 IP 并自动定位
   var DIRECT_URL = 'https://uapis.cn/api/v1/misc/weather?lang=zh&extended=true&forecast=true';
-  var CACHE_KEY = '5iblog:weather:v1';
+  var CACHE_PREFIX = '5iblog:weather:v2';
+  var LEGACY_CACHE_KEY = '5iblog:weather:v1';
   var FAIL_KEY = '5iblog:weather:fail:v1';
   var CACHE_TTL = 10 * 60 * 1000;
-  var STALE_TTL = 24 * 60 * 60 * 1000;
+  // 请求失败时只在 1 小时内用旧数据兜底；超时后移除卡片，避免长期展示过期或已切换城市前的数据
+  var STALE_TTL = 60 * 60 * 1000;
   var FAIL_TTL = 5 * 60 * 1000;
+
+  // 缓存按“定位模式 + 预报天数 + 手动城市”隔离，后台切换城市/模式后不会读到旧配置的结果。
+  function cacheKey() {
+    var manual = cfg.dataset.mode === 'manual';
+    var mode = manual ? 'm' : 'a';
+    var days = cfg.dataset.days || '5';
+    var city = manual ? (cfg.dataset.city || '') : '';
+    return CACHE_PREFIX + ':' + mode + ':' + days + ':' + encodeURIComponent(city);
+  }
+
+  // 旧版固定键不区分城市，升级后清掉，避免历史错误城市一直残留。
+  try {
+    window.sessionStorage.removeItem(LEGACY_CACHE_KEY);
+    window.localStorage.removeItem(LEGACY_CACHE_KEY);
+  } catch (e) {}
 
   function readCache(ttl) {
     try {
-      var raw = window.sessionStorage.getItem(CACHE_KEY) || window.localStorage.getItem(CACHE_KEY);
+      var key = cacheKey();
+      var raw = window.sessionStorage.getItem(key) || window.localStorage.getItem(key);
       if (!raw) return null;
       var obj = JSON.parse(raw);
       if (!obj || typeof obj.t !== 'number' || !obj.data) return null;
@@ -132,8 +150,9 @@
   function writeCache(data) {
     try {
       var raw = JSON.stringify({ t: Date.now(), data: data });
-      window.sessionStorage.setItem(CACHE_KEY, raw);
-      window.localStorage.setItem(CACHE_KEY, raw);
+      var key = cacheKey();
+      window.sessionStorage.setItem(key, raw);
+      window.localStorage.setItem(key, raw);
     } catch (e) {}
   }
 

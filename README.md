@@ -3,7 +3,7 @@
 > 运行在腾讯 EdgeOne Makers（Edge Functions + KV + Blob）上的博客系统，同一份代码也支持本地 Node + SQLite 部署。
 
 [![EdgeOne](https://img.shields.io/badge/EdgeOne-边缘函数%20%2B%20KV%20%2B%20Blob-0052d9)](https://edgeone.ai)
-![version](https://img.shields.io/badge/version-1.11.0-5b6ee1)
+![version](https://img.shields.io/badge/version-1.11.1-5b6ee1)
 ![node](https://img.shields.io/badge/node-%3E%3D22.5-339933)
 
 包含安装向导、后台管理、5iblog 主题、评论、天气、附件、消息通知、备份恢复、TOTP、MCP 接口与索引维护。
@@ -201,7 +201,7 @@ docker compose up -d --build
 - **侧边栏**：博主昵称/链接/头像/壁纸/头像悬停图/格言、导航、侧栏模块
 - **首页**：首屏文案、统计、轮播、推荐/热门模块
 - **其他**：传统分页、**阅读进度条**、评论开关、评论默认状态
-- **天气**：自动（访客 IP）/ 手动城市或地区码、接口 URL、天数（默认 5 天）
+- **天气**：自动（优先 EdgeOne 访客 GEO，缺失时回退服务端出口 IP，IP 库可能偏差或定位失败）/ 手动城市或地区码（个人博客建议固定博主城市）、接口 URL、天数（默认 5 天）；浏览器缓存按「模式 + 城市 + 天数」隔离，切换城市即时生效，接口失败仅用 1 小时内旧数据兜底
 - **页脚**：备案号、版权、自定义内容
 
 留空的 URL 会回退到主题默认值；例如头像留空使用 weavatar，Logo 留空使用内置 `logo.gif`。
@@ -465,7 +465,7 @@ curl -X POST https://你的域名/mcp \
 
 ## 版本与发布
 
-当前版本 **1.11.0**。
+当前版本 **1.11.1**。
 
 ```bash
 npm run release -- --note "本次改动"

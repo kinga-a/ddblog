@@ -320,9 +320,11 @@ function weatherCardHtml(options, id) {
   const rawDays = parseInt(options.blog.JWeather_Days || '5', 10);
   const weatherDays = Math.min(7, Math.max(1, Number.isFinite(rawDays) ? rawDays : 5));
   const weatherMode = options.blog.JWeather_Mode === 'manual' ? 'manual' : 'auto';
+  // 仅手动模式把城市作为前端缓存指纹；自动模式城市随访客 GEO/出口变化，不固定输出
+  const weatherCity = weatherMode === 'manual' ? String(options.blog.JWeather_City || '').trim() : '';
   // EdgeOne 上 UApiPro 对浏览器直连会触发 429；统一走服务端（GEO + KV 缓存）
   const weatherDirect = '0';
-  return `<div class="blog_weather" id="${id}" data-days="${weatherDays}" data-mode="${weatherMode}" data-direct="${weatherDirect}" role="region" aria-label="天气">
+  return `<div class="blog_weather" id="${id}" data-days="${weatherDays}" data-mode="${weatherMode}" data-city="${escapeHtml(weatherCity)}" data-direct="${weatherDirect}" role="region" aria-label="天气">
       <div class="blog_weather__loading">天气加载中…</div>
     </div>`;
 }

@@ -151,6 +151,7 @@ await test('开启后：页面出现容器，API 返回中文数据并缓存', a
   assert.ok(posAuthor !== -1 && posWeather > posAuthor, '抽屉天气应位于博主信息之后');
   assert.ok(page.includes('data-days="5"'));
   assert.ok(page.includes('data-mode="manual"'), '手动模式应写入容器');
+  assert.ok(page.includes('data-city="北京"'), '手动城市应写入前端缓存指纹');
   assert.ok(page.includes('data-direct="0"'), '手动模式不应启用浏览器直连');
   assert.ok(page.includes('blog_weather_aside'), '天气容器应使用独立类名');
   assert.ok(!page.includes('blog_aside__item weather'), '不能复用主题原版 .weather 类，否则会触发和风天气脚本');
@@ -190,6 +191,7 @@ await test('自动定位模式：请求不带城市参数，接口按 IP 返回�
 
   const autoPage = await (await call('GET', '/')).text();
   assert.ok(autoPage.includes('data-mode="auto"'), '自动模式应写入容器');
+  assert.ok(autoPage.includes('data-city=""'), '自动模式不应把默认城市作为缓存指纹');
   // v1.7.16 起统一走服务端（EdgeOne GEO + KV 缓存），不再允许浏览器直连，避免 UApiPro 429
   assert.ok(autoPage.includes('data-direct="0"'), '默认 UApiPro + 自动模式也应关闭浏览器直连');
 
